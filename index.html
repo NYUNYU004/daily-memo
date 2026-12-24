@@ -1,0 +1,1600 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>오늘 메모장</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <style>
+    :root {
+      --ground: #F6F7F9;
+      --card: #FFFFFF;
+      --fill: #F1F3F6;
+      --text: #111214;
+      --quiet: #6B7078;
+      --faint: #9AA0A8;
+      --key: #111214;
+      --on-key: #FFFFFF;
+      --red: #E5484D;
+      --red-bg: rgba(229, 72, 77, 0.10);
+      --amber: #D97706;
+      --amber-bg: rgba(217, 119, 6, 0.11);
+      --green: #16A34A;
+      --green-bg: rgba(22, 163, 74, 0.10);
+      --blue: #2563EB;
+      --blue-bg: rgba(37, 99, 235, 0.10);
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+      --radius-card: 20px;
+      --radius-inner: 12px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ground: #101114;
+        --card: #1B1D22;
+        --fill: rgba(255, 255, 255, 0.07);
+        --text: #F4F5F7;
+        --quiet: #B6BAC4;
+        --faint: #7E8490;
+        --key: #F4F5F7;
+        --on-key: #111214;
+        --red: #FF6B6B;
+        --red-bg: rgba(255, 107, 107, 0.14);
+        --amber: #F59E0B;
+        --amber-bg: rgba(245, 158, 11, 0.14);
+        --green: #4ADE80;
+        --green-bg: rgba(74, 222, 128, 0.14);
+        --blue: #60A5FA;
+        --blue-bg: rgba(96, 165, 250, 0.14);
+        --shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--ground);
+      color: var(--text);
+      font-family: "Pretendard Variable", Pretendard, system-ui, -apple-system, sans-serif;
+      font-variant-numeric: tabular-nums;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .glyph {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+
+    .app {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 2px;
+    }
+
+    .header-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .header-title img {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+
+    .header-title h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .header-sub {
+      font-size: 13px;
+      color: var(--quiet);
+      margin-top: 2px;
+    }
+
+    /* Tabs */
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--card);
+      padding: 4px;
+      border-radius: 999px;
+      gap: 4px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--quiet);
+      font-size: 14px;
+      font-weight: 600;
+      min-height: 44px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 120ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+    }
+
+    .seg-btn:active { transform: scale(0.97); }
+    .seg-btn.active {
+      background: var(--key);
+      color: var(--on-key);
+    }
+
+    /* Overview Grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    @media (min-width: 760px) {
+      .main-grid {
+        grid-template-columns: 1fr 1fr;
+        align-items: start;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: var(--radius-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .count-badge {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--quiet);
+    }
+
+    /* Progress bar */
+    .progress-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--fill);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--key);
+      border-radius: 999px;
+      transition: width 200ms ease-out;
+    }
+
+    /* Inputs & Buttons */
+    .input, .textarea {
+      appearance: none;
+      width: 100%;
+      border: 0;
+      border-radius: var(--radius-inner);
+      background: var(--fill);
+      font-size: 15px;
+      outline: none;
+      transition: box-shadow 120ms ease-out;
+    }
+
+    .input {
+      min-height: 44px;
+      padding: 0 14px;
+    }
+
+    .textarea {
+      min-height: 84px;
+      padding: 12px 14px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .input:focus, .textarea:focus {
+      box-shadow: 0 0 0 2px var(--key);
+    }
+
+    .input::placeholder, .textarea::placeholder {
+      color: var(--faint);
+    }
+
+    .row-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inline-row {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .btn-primary {
+      appearance: none;
+      border: 0;
+      background: var(--key);
+      color: var(--on-key);
+      font-size: 14px;
+      font-weight: 600;
+      min-height: 44px;
+      padding: 0 16px;
+      border-radius: var(--radius-inner);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: transform 120ms ease-out;
+    }
+
+    .btn-primary:active { transform: scale(0.97); }
+
+    .btn-fill {
+      appearance: none;
+      border: 0;
+      background: var(--fill);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-inner);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: transform 120ms ease-out;
+    }
+
+    .btn-fill:active { transform: scale(0.97); }
+    .btn-fill.danger { color: var(--red); background: var(--red-bg); }
+
+    .chip-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .chip {
+      appearance: none;
+      border: 0;
+      background: var(--fill);
+      color: var(--quiet);
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+    }
+
+    .chip:active { transform: scale(0.96); }
+    .chip.selected {
+      background: var(--key);
+      color: var(--on-key);
+    }
+
+    /* Todo Rows */
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .todo-row {
+      background: var(--fill);
+      border-radius: var(--radius-inner);
+      padding: 10px 10px 10px 12px;
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .todo-tap {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      min-height: 32px;
+    }
+
+    .todo-check {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1.5px solid var(--quiet);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 120ms ease-out, border-color 120ms ease-out;
+    }
+
+    .todo-check.done {
+      background: var(--key);
+      border-color: var(--key);
+      color: var(--on-key);
+    }
+
+    .todo-body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .todo-text {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .todo-text.done {
+      color: var(--faint);
+      text-decoration: line-through;
+    }
+
+    .todo-meta {
+      font-size: 12px;
+      color: var(--quiet);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .tag.daily {
+      color: var(--blue);
+      background: var(--blue-bg);
+    }
+
+    .tag.streak {
+      color: var(--green);
+      background: var(--green-bg);
+    }
+
+    .row-icon-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--quiet);
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .row-icon-btn:active { background: var(--card); }
+
+    /* Memo Cards */
+    .memo-item {
+      appearance: none;
+      border: 0;
+      width: 100%;
+      text-align: left;
+      background: var(--fill);
+      border-radius: var(--radius-inner);
+      padding: 12px 14px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: transform 120ms ease-out;
+    }
+
+    .memo-item:active { transform: scale(0.985); }
+
+    .memo-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .memo-head {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.35;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pin-mark {
+      color: var(--amber);
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .memo-preview {
+      font-size: 13px;
+      color: var(--quiet);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      white-space: pre-wrap;
+    }
+
+    .memo-date {
+      font-size: 11px;
+      color: var(--faint);
+      margin-top: 2px;
+    }
+
+    .empty-msg {
+      font-size: 13px;
+      color: var(--quiet);
+      margin: 4px 0;
+    }
+
+    /* Search */
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box .search-icon {
+      position: absolute;
+      left: 14px;
+      color: var(--quiet);
+      pointer-events: none;
+    }
+
+    .search-box .input {
+      padding-left: 40px;
+    }
+
+    /* Sheet */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 50;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.open { display: flex; }
+
+    .sheet {
+      width: 100%;
+      max-width: 560px;
+      background: var(--card);
+      border-radius: 24px 24px 0 0;
+      padding: 20px 18px calc(24px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow);
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+
+    @media (min-width: 640px) {
+      .sheet-backdrop { align-items: center; padding: 16px; }
+      .sheet { border-radius: 24px; padding-bottom: 20px; }
+    }
+
+    .sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sheet-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 0;
+      background: var(--fill);
+      color: var(--text);
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sheet-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(12px);
+      background: var(--key);
+      color: var(--on-key);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease-out, transform 150ms ease-out;
+      z-index: 60;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .hidden { display: none !important; }
+
+    /* Icons (inline SVG) */
+    .ico {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+    .ico svg { display: block; }
+
+    .logo { width: 34px; height: 34px; flex-shrink: 0; }
+
+    /* Sync bar */
+    .sync-bar {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sync-status {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--quiet);
+      min-height: 24px;
+    }
+    .sync-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--amber);
+      flex-shrink: 0;
+      transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
+    }
+    .sync-dot.live { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
+    .sync-dot.offline { background: var(--red); box-shadow: 0 0 0 3px var(--red-bg); }
+    .sync-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sync-actions .btn-fill { min-height: 38px; font-size: 13px; padding: 0 12px; gap: 5px; }
+    .sync-hint { font-size: 12px; color: var(--quiet); margin: 0; line-height: 1.5; }
+    .key-preview { font-size: 12px; color: var(--faint); margin: 0; word-break: break-all; }
+    .sheet-hint { margin: 0; font-size: 13px; color: var(--quiet); line-height: 1.55; }
+    .key-input-row { display: flex; flex-direction: column; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-title">
+        <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="6" y="4" width="28" height="32" rx="7" fill="var(--key)"/>
+          <rect x="10.5" y="4" width="4" height="32" rx="1.5" fill="var(--blue)"/>
+          <path d="M19 13h10M19 19h10M19 25h7" stroke="var(--on-key)" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+        </svg>
+        <div>
+          <h1>오늘 메모장</h1>
+          <div class="header-sub" id="todayLabel"></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="sync-bar" aria-label="동기화">
+      <div class="sync-status"><span class="sync-dot" id="syncDot"></span><span id="syncText">연결 중…</span></div>
+      <div class="sync-actions">
+        <button type="button" class="btn-fill" id="copyLinkBtn"><span class="ico" data-icon="link" data-size="15" aria-hidden="true"></span>PC·폰 동기화 링크 복사</button>
+        <button type="button" class="btn-fill" id="changeKeyBtn"><span class="ico" data-icon="key" data-size="15" aria-hidden="true"></span>다른 키 입력/변경</button>
+      </div>
+    </section>
+
+    <div class="seg-tabs" role="tablist">
+      <button type="button" class="seg-btn active" id="tabHome" role="tab" aria-selected="true">
+        <span class="ico" data-icon="home" aria-hidden="true"></span>
+        한눈에 보기
+      </button>
+      <button type="button" class="seg-btn" id="tabMemos" role="tab" aria-selected="false">
+        <span class="ico" data-icon="book" aria-hidden="true"></span>
+        전체 메모·검색
+      </button>
+    </div>
+
+    <!-- View 1: One-Glance Home -->
+    <div id="homeView" class="main-grid">
+      <!-- Left: Daily & Today Todo -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">
+            <span class="ico" data-icon="checkCircle" aria-hidden="true"></span>
+            오늘 할 일
+          </h2>
+          <span class="count-badge" id="todoProgressText">0 / 0</span>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="todoProgressBar" style="width:0%"></div>
+        </div>
+
+        <form class="row-form" id="todoForm">
+          <div class="inline-row">
+            <input type="text" class="input" id="todoInput" placeholder="오늘 할 일이나 매일 루틴 적기" autocomplete="off">
+            <button type="submit" class="btn-primary">추가</button>
+          </div>
+          <div class="chip-strip">
+            <button type="button" class="chip selected" data-todo-kind="daily">
+              <span class="ico" data-icon="repeat" data-size="14" aria-hidden="true"></span>
+              매일 반복
+            </button>
+            <button type="button" class="chip" data-todo-kind="once">오늘만</button>
+          </div>
+        </form>
+
+        <div class="list" id="todoList"></div>
+      </section>
+
+      <!-- Right: Quick Memo & Recent/Pinned Memos -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">
+            <span class="ico" data-icon="pencil" aria-hidden="true"></span>
+            빠른 메모
+          </h2>
+          <span class="count-badge" id="memoCountBadge">0개</span>
+        </div>
+
+        <form class="row-form" id="memoForm">
+          <textarea class="textarea" id="memoInput" placeholder="생각난 걸 바로 적어두세요 (첫 줄이 제목이 됩니다)"></textarea>
+          <div class="inline-row" style="justify-content:space-between; align-items:center;">
+            <button type="button" class="chip" id="memoPinToggle">
+              <span class="ico" data-icon="bookmark" data-size="14" aria-hidden="true"></span>
+              상단 고정
+            </button>
+            <button type="submit" class="btn-primary">메모 저장</button>
+          </div>
+        </form>
+
+        <div class="list" id="homeMemoList"></div>
+      </section>
+    </div>
+
+    <!-- View 2: All Memos & Search -->
+    <div id="memosView" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+      <section class="card">
+        <div class="search-box">
+          <span class="ico search-icon" data-icon="search" aria-hidden="true"></span>
+          <input type="search" class="input" id="memoSearch" placeholder="메모 내용 검색">
+        </div>
+        <div class="chip-strip">
+          <button type="button" class="chip selected" data-memo-filter="all">전체</button>
+          <button type="button" class="chip" data-memo-filter="pinned">고정됨</button>
+        </div>
+        <div class="list" id="allMemoList"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Edit Todo Sheet -->
+  <div class="sheet-backdrop" id="todoBackdrop" role="dialog" aria-modal="true" aria-labelledby="todoSheetTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h3 class="sheet-title" id="todoSheetTitle">할 일 수정</h3>
+        <button type="button" class="icon-btn" id="closeTodoSheet" aria-label="닫기">
+          <span class="ico" data-icon="x" aria-hidden="true"></span>
+        </button>
+      </div>
+      <input type="text" class="input" id="editTodoText" placeholder="할 일 내용">
+      <div class="chip-strip">
+        <button type="button" class="chip" data-edit-kind="daily">매일 반복</button>
+        <button type="button" class="chip" data-edit-kind="once">오늘만</button>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn-fill danger" id="deleteTodoBtn">
+          <span class="ico" data-icon="trash" aria-hidden="true"></span>
+          삭제
+        </button>
+        <button type="button" class="btn-primary" id="saveTodoBtn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Memo Sheet -->
+  <div class="sheet-backdrop" id="memoBackdrop" role="dialog" aria-modal="true" aria-labelledby="memoSheetTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h3 class="sheet-title" id="memoSheetTitle">메모 보기·수정</h3>
+        <button type="button" class="icon-btn" id="closeMemoSheet" aria-label="닫기">
+          <span class="ico" data-icon="x" aria-hidden="true"></span>
+        </button>
+      </div>
+      <textarea class="textarea" id="editMemoText" style="min-height:160px;"></textarea>
+      <div class="chip-strip">
+        <button type="button" class="chip" id="editMemoPinBtn">
+          <span class="ico" data-icon="bookmark" data-size="14" aria-hidden="true"></span>
+          상단 고정
+        </button>
+        <button type="button" class="chip" id="memoToTodoBtn">
+          <span class="ico" data-icon="checkCircle" data-size="14" aria-hidden="true"></span>
+          오늘 할 일로 보내기
+        </button>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn-fill danger" id="deleteMemoBtn">
+          <span class="ico" data-icon="trash" aria-hidden="true"></span>
+          삭제
+        </button>
+        <button type="button" class="btn-primary" id="saveMemoBtn">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sync Key Sheet -->
+  <div class="sheet-backdrop" id="keyBackdrop" role="dialog" aria-modal="true" aria-labelledby="keySheetTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <h3 class="sheet-title" id="keySheetTitle">다른 키 입력 / 변경</h3>
+        <button type="button" class="icon-btn" id="closeKeySheet" aria-label="닫기">
+          <span class="ico" data-icon="x" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p class="sheet-hint">폰이나 PC에서 연 링크의 <b>#key=</b> 뒤 값(또는 링크 전체)을 붙여넣으세요. 같은 키를 쓰는 기기끼리 할 일과 메모가 실시간으로 함께 바뀝니다.</p>
+      <p class="key-preview" id="currentKeyPreview"></p>
+      <input type="text" class="input" id="keyInput" placeholder="동기화 키(8~64자) 또는 링크 붙여넣기" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="sheet-actions">
+        <button type="button" class="btn-fill" id="cancelKeyBtn">취소</button>
+        <button type="button" class="btn-primary" id="applyKeyBtn">이 키로 연결</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      // ----------------------------- Supabase -----------------------------
+      const SUPABASE_URL = 'https://kircwomsiuqncxdrnvcs.supabase.co';
+      const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtpcmN3b21zaXVxbmN4ZHJudmNzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNTM4NzYsImV4cCI6MjExMzYyOTg3Nn0._XQejJxj-JApwRTSjWqM7MyUfPwv3sdsmJ7lQv9Yp60';
+      const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      // ----------------------------- Icons -----------------------------
+      const ICONS = {
+        home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+        book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+        checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/>',
+        repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+        pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        bookmark: '<path d="M19 21 12 16.5 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+        x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+        trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+        check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        link: '<path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1 1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1-1"/>',
+        key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8"/><path d="m17 6 3 3"/><path d="m14 9 2.5 2.5"/>'
+      };
+      function iconSvg(name, size) {
+        const s = size || 18;
+        return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+      }
+      function hydrateIcons(root) {
+        (root || document).querySelectorAll('[data-icon]').forEach(function (el) {
+          if (el.dataset.iconDone) return;
+          el.innerHTML = iconSvg(el.dataset.icon, Number(el.dataset.size) || 18);
+          el.dataset.iconDone = '1';
+        });
+      }
+
+      // ----------------------------- State -----------------------------
+      const KEY_RE = /^[A-Za-z0-9_-]{8,64}$/;
+      let workspaceId = '';
+      let state = { todos: [], memos: [] };
+      let dbChannel = null;
+      let syncChannel = null;
+      let pullTimer = null;
+      let lastPullAt = 0;
+      let connState = 'connecting';
+      let clientId = Math.random().toString(36).slice(2);
+
+      let currentTab = sessionStorage.getItem('memo_tab') || 'home';
+      let newTodoKind = 'daily';
+      let newMemoPinned = false;
+      let memoFilter = 'all';
+      let editingTodoId = null;
+      let editingTodoKind = 'daily';
+      let editingMemoId = null;
+      let editingMemoPinned = false;
+      let toastTimer = null;
+
+      // ----------------------------- Helpers -----------------------------
+      function todayStr() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return y + '-' + m + '-' + d;
+      }
+      function formatTodayHeader() {
+        const now = new Date();
+        const days = ['일', '월', '화', '수', '목', '금', '토'];
+        return (now.getMonth() + 1) + '월 ' + now.getDate() + '일 ' + days[now.getDay()] + '요일';
+      }
+      function genId() {
+        return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+      }
+      function generateKey() {
+        const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        let out = '';
+        for (let i = 0; i < 16; i++) out += alphabet[bytes[i] % alphabet.length];
+        return out;
+      }
+      function parseKeyFromHash() {
+        const h = location.hash.replace(/^#/, '');
+        if (!h) return '';
+        if (h.indexOf('key=') === 0) {
+          const v = decodeURIComponent(h.slice(4).split('&')[0]).trim();
+          return KEY_RE.test(v) ? v : '';
+        }
+        try { const p = new URLSearchParams(h); const v = (p.get('key') || '').trim(); return KEY_RE.test(v) ? v : ''; } catch (_) { return ''; }
+      }
+      function extractKey(input) {
+        const raw = (input || '').trim();
+        if (!raw) return '';
+        let v = raw;
+        const idx = v.indexOf('#key=');
+        if (idx >= 0) v = v.slice(idx + 5).split('&')[0];
+        else if (v.indexOf('key=') === 0) v = v.slice(4).split('&')[0];
+        try { v = decodeURIComponent(v); } catch (_) {}
+        v = v.trim();
+        return KEY_RE.test(v) ? v : '';
+      }
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2200);
+      }
+      function splitMemoTitleBody(text) {
+        const lines = (text || '').split('\n');
+        const title = (lines[0] || '').trim() || '제목 없음';
+        const body = lines.slice(1).join('\n').trim();
+        return { title: title, body: body };
+      }
+      function isTodoDoneToday(todo) {
+        const t = todayStr();
+        if (todo.kind === 'daily') return todo.lastCheckedDate === t;
+        return Boolean(todo.done);
+      }
+
+      // ----------------------------- Row mapping -----------------------------
+      function rowToTodo(r) {
+        return { id: r.id, text: r.text, kind: r.kind || 'daily', done: Boolean(r.done), doneDate: r.done_date || '', lastCheckedDate: r.last_checked_date || '', streak: r.streak || 0, createdAt: r.created_at || 0, updatedAt: r.updated_at || 0 };
+      }
+      function todoToRow(t) {
+        return { id: t.id, workspace_id: workspaceId, text: t.text, kind: t.kind || 'daily', done: Boolean(t.done), done_date: t.doneDate || '', last_checked_date: t.lastCheckedDate || '', streak: t.streak || 0, created_at: t.createdAt || Date.now(), updated_at: t.updatedAt || Date.now() };
+      }
+      function rowToMemo(r) {
+        return { id: r.id, text: r.text, pinned: Boolean(r.pinned), dateLabel: r.date_label || '', createdAt: r.created_at || 0, updatedAt: r.updated_at || 0 };
+      }
+      function memoToRow(m) {
+        return { id: m.id, workspace_id: workspaceId, text: m.text, pinned: Boolean(m.pinned), date_label: m.dateLabel || '', created_at: m.createdAt || Date.now(), updated_at: m.updatedAt || Date.now() };
+      }
+
+      // ----------------------------- Local cache -----------------------------
+      function cacheKey() { return 'daily-memo:v1:' + workspaceId; }
+      function saveCache() {
+        try { localStorage.setItem(cacheKey(), JSON.stringify({ todos: state.todos, memos: state.memos, savedAt: Date.now() })); } catch (_) {}
+      }
+      function loadCache() {
+        try {
+          const raw = localStorage.getItem(cacheKey());
+          if (!raw) return false;
+          const v = JSON.parse(raw);
+          state.todos = Array.isArray(v.todos) ? v.todos : [];
+          state.memos = Array.isArray(v.memos) ? v.memos : [];
+          return true;
+        } catch (_) { return false; }
+      }
+
+      // ----------------------------- Sync -----------------------------
+      function setConn(s) {
+        connState = s;
+        const dot = document.getElementById('syncDot');
+        const txt = document.getElementById('syncText');
+        dot.classList.remove('live', 'offline');
+        if (s === 'live') {
+          dot.classList.add('live');
+          txt.textContent = '실시간 동기화 중';
+        } else if (s === 'offline') {
+          dot.classList.add('offline');
+          txt.textContent = '오프라인 — 연결되면 자동으로 맞춰져요';
+        } else {
+          txt.textContent = '연결 중…';
+        }
+      }
+      function schedulePull(delay) {
+        clearTimeout(pullTimer);
+        pullTimer = setTimeout(function () { pullAll(); }, delay == null ? 200 : delay);
+      }
+      async function pullAll() {
+        if (!workspaceId) return;
+        const wid = workspaceId;
+        try {
+          const res = await Promise.all([
+            sb.from('todos').select('*').eq('workspace_id', wid),
+            sb.from('memos').select('*').eq('workspace_id', wid)
+          ]);
+          if (wid !== workspaceId) return;
+          if (res[0].error) throw res[0].error;
+          if (res[1].error) throw res[1].error;
+          state.todos = (res[0].data || []).map(rowToTodo);
+          state.memos = (res[1].data || []).map(rowToMemo);
+          saveCache();
+          lastPullAt = Date.now();
+          setConn('live');
+          render();
+        } catch (err) {
+          if (wid !== workspaceId) return;
+          console.error('pull failed', err);
+          setConn('offline');
+        }
+      }
+      function broadcastChange() {
+        if (!syncChannel) return;
+        try { syncChannel.send({ type: 'broadcast', event: 'changed', payload: { from: clientId, t: Date.now() } }); } catch (_) {}
+      }
+      function unsubscribeAll() {
+        try { if (dbChannel) sb.removeChannel(dbChannel); } catch (_) {}
+        try { if (syncChannel) sb.removeChannel(syncChannel); } catch (_) {}
+        dbChannel = null;
+        syncChannel = null;
+      }
+      function subscribe() {
+        unsubscribeAll();
+        const wid = workspaceId;
+        dbChannel = sb.channel('db-' + wid)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'todos', filter: 'workspace_id=eq.' + wid }, function () { schedulePull(150); })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'memos', filter: 'workspace_id=eq.' + wid }, function () { schedulePull(150); })
+          .subscribe(function (status) {
+            if (wid !== workspaceId) return;
+            if (status === 'SUBSCRIBED') { if (connState !== 'offline') setConn('live'); }
+            else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { schedulePull(500); }
+          });
+        syncChannel = sb.channel('sync-' + wid, { config: { broadcast: { self: false } } })
+          .on('broadcast', { event: 'changed' }, function () { schedulePull(120); })
+          .subscribe();
+      }
+
+      async function pushTodo(todo) {
+        saveCache();
+        const row = todoToRow(todo);
+        const res = await sb.from('todos').upsert(row, { onConflict: 'id' });
+        if (res.error) {
+          console.error('todo upsert failed', res.error);
+          showToast('저장에 실패했어요 — 연결을 확인해 주세요');
+          setConn('offline');
+          schedulePull(600);
+          return false;
+        }
+        broadcastChange();
+        return true;
+      }
+      async function removeTodoRow(id) {
+        saveCache();
+        const res = await sb.from('todos').delete().eq('workspace_id', workspaceId).eq('id', id);
+        if (res.error) {
+          console.error('todo delete failed', res.error);
+          showToast('삭제에 실패했어요 — 연결을 확인해 주세요');
+          setConn('offline');
+          schedulePull(600);
+          return false;
+        }
+        broadcastChange();
+        return true;
+      }
+      async function pushMemo(memo) {
+        saveCache();
+        const row = memoToRow(memo);
+        const res = await sb.from('memos').upsert(row, { onConflict: 'id' });
+        if (res.error) {
+          console.error('memo upsert failed', res.error);
+          showToast('저장에 실패했어요 — 연결을 확인해 주세요');
+          setConn('offline');
+          schedulePull(600);
+          return false;
+        }
+        broadcastChange();
+        return true;
+      }
+      async function removeMemoRow(id) {
+        saveCache();
+        const res = await sb.from('memos').delete().eq('workspace_id', workspaceId).eq('id', id);
+        if (res.error) {
+          console.error('memo delete failed', res.error);
+          showToast('삭제에 실패했어요 — 연결을 확인해 주세요');
+          setConn('offline');
+          schedulePull(600);
+          return false;
+        }
+        broadcastChange();
+        return true;
+      }
+
+      function syncLink() {
+        return location.origin + location.pathname + '#key=' + workspaceId;
+      }
+      function setHash(key) {
+        try { history.replaceState(null, '', location.pathname + location.search + '#key=' + encodeURIComponent(key)); }
+        catch (_) { location.hash = 'key=' + encodeURIComponent(key); }
+      }
+      function initWorkspace(key) {
+        unsubscribeAll();
+        workspaceId = key;
+        state = { todos: [], memos: [] };
+        loadCache();
+        setConn('connecting');
+        render();
+        subscribe();
+        pullAll();
+      }
+
+      // ----------------------------- Render -----------------------------
+      function makeMemoCard(memo) {
+        const parts = splitMemoTitleBody(memo.text);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'memo-item';
+
+        const top = document.createElement('div');
+        top.className = 'memo-top';
+
+        const head = document.createElement('div');
+        head.className = 'memo-head';
+        head.textContent = parts.title;
+        top.appendChild(head);
+
+        if (memo.pinned) {
+          const pin = document.createElement('span');
+          pin.className = 'pin-mark';
+          pin.innerHTML = iconSvg('bookmark', 15);
+          top.appendChild(pin);
+        }
+        btn.appendChild(top);
+
+        if (parts.body) {
+          const prev = document.createElement('div');
+          prev.className = 'memo-preview';
+          prev.textContent = parts.body;
+          btn.appendChild(prev);
+        }
+
+        const dt = document.createElement('div');
+        dt.className = 'memo-date';
+        dt.textContent = memo.dateLabel || '';
+        btn.appendChild(dt);
+
+        btn.addEventListener('click', function () { openMemoSheet(memo); });
+        return btn;
+      }
+
+      function render() {
+        const t = todayStr();
+        const todos = state.todos
+          .filter(function (x) { return x.kind === 'daily' || !x.done || x.doneDate === t || !x.doneDate; })
+          .sort(function (a, b) {
+            const ad = isTodoDoneToday(a) ? 1 : 0;
+            const bd = isTodoDoneToday(b) ? 1 : 0;
+            if (ad !== bd) return ad - bd;
+            if (a.kind !== b.kind) return a.kind === 'daily' ? -1 : 1;
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          });
+
+        const doneCount = todos.filter(isTodoDoneToday).length;
+        const totalCount = todos.length;
+        const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+
+        document.getElementById('todoProgressText').textContent = doneCount + ' / ' + totalCount;
+        document.getElementById('todoProgressBar').style.width = pct + '%';
+
+        const memos = state.memos.slice().sort(function (a, b) {
+          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+          return (b.updatedAt || 0) - (a.updatedAt || 0);
+        });
+
+        document.getElementById('todayLabel').textContent = formatTodayHeader() + ' · 할 일 ' + doneCount + '/' + totalCount + ' · 메모 ' + memos.length + '개';
+        document.getElementById('memoCountBadge').textContent = memos.length + '개';
+
+        const todoList = document.getElementById('todoList');
+        todoList.innerHTML = '';
+        if (todos.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'empty-msg';
+          p.textContent = '매일 챙길 루틴이나 오늘 할 일을 추가해 보세요.';
+          todoList.appendChild(p);
+        } else {
+          todos.forEach(function (todo) {
+            const done = isTodoDoneToday(todo);
+            const row = document.createElement('div');
+            row.className = 'todo-row';
+
+            const tap = document.createElement('button');
+            tap.type = 'button';
+            tap.className = 'todo-tap';
+
+            const chk = document.createElement('span');
+            chk.className = 'todo-check' + (done ? ' done' : '');
+            if (done) chk.innerHTML = iconSvg('check', 14);
+
+            const body = document.createElement('div');
+            body.className = 'todo-body';
+
+            const txt = document.createElement('div');
+            txt.className = 'todo-text' + (done ? ' done' : '');
+            txt.textContent = todo.text;
+
+            const meta = document.createElement('div');
+            meta.className = 'todo-meta';
+            if (todo.kind === 'daily') {
+              const badge = document.createElement('span');
+              badge.className = 'tag daily';
+              badge.textContent = '매일';
+              meta.appendChild(badge);
+              if (todo.streak > 0) {
+                const st = document.createElement('span');
+                st.className = 'tag streak';
+                st.textContent = todo.streak + '일째';
+                meta.appendChild(st);
+              }
+            } else {
+              const badge = document.createElement('span');
+              badge.textContent = '오늘만';
+              meta.appendChild(badge);
+            }
+
+            body.appendChild(txt);
+            body.appendChild(meta);
+            tap.appendChild(chk);
+            tap.appendChild(body);
+
+            tap.addEventListener('click', function () {
+              if (todo.kind === 'daily') {
+                if (todo.lastCheckedDate === t) {
+                  todo.lastCheckedDate = '';
+                  todo.streak = Math.max(0, (todo.streak || 1) - 1);
+                } else {
+                  todo.lastCheckedDate = t;
+                  todo.streak = (todo.streak || 0) + 1;
+                }
+              } else {
+                todo.done = !todo.done;
+                todo.doneDate = todo.done ? t : '';
+              }
+              todo.updatedAt = Date.now();
+              render();
+              pushTodo(todo);
+            });
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'row-icon-btn';
+            editBtn.setAttribute('aria-label', '수정');
+            editBtn.innerHTML = iconSvg('pencil', 16);
+            editBtn.addEventListener('click', function () { openTodoSheet(todo); });
+
+            row.appendChild(tap);
+            row.appendChild(editBtn);
+            todoList.appendChild(row);
+          });
+        }
+
+        // Home memos (pinned + recent up to 6)
+        const homeMemoList = document.getElementById('homeMemoList');
+        homeMemoList.innerHTML = '';
+        if (memos.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'empty-msg';
+          p.textContent = '아직 남긴 메모가 없어요.';
+          homeMemoList.appendChild(p);
+        } else {
+          memos.slice(0, 6).forEach(function (m) { homeMemoList.appendChild(makeMemoCard(m)); });
+        }
+
+        // All memos & search
+        const q = (document.getElementById('memoSearch').value || '').trim().toLowerCase();
+        const filteredMemos = memos.filter(function (m) {
+          if (memoFilter === 'pinned' && !m.pinned) return false;
+          if (q && !(m.text || '').toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        const allMemoList = document.getElementById('allMemoList');
+        allMemoList.innerHTML = '';
+        if (filteredMemos.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'empty-msg';
+          p.textContent = q ? '검색 결과가 없어요' : '메모가 없어요';
+          allMemoList.appendChild(p);
+        } else {
+          filteredMemos.forEach(function (m) { allMemoList.appendChild(makeMemoCard(m)); });
+        }
+
+        // Tabs
+        const isHome = currentTab === 'home';
+        document.getElementById('tabHome').classList.toggle('active', isHome);
+        document.getElementById('tabMemos').classList.toggle('active', !isHome);
+        document.getElementById('tabHome').setAttribute('aria-selected', String(isHome));
+        document.getElementById('tabMemos').setAttribute('aria-selected', String(!isHome));
+        document.getElementById('homeView').classList.toggle('hidden', !isHome);
+        document.getElementById('memosView').classList.toggle('hidden', isHome);
+      }
+
+      // ----------------------------- Add Todo -----------------------------
+      document.querySelectorAll('[data-todo-kind]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          newTodoKind = btn.dataset.todoKind;
+          document.querySelectorAll('[data-todo-kind]').forEach(function (b) {
+            b.classList.toggle('selected', b.dataset.todoKind === newTodoKind);
+          });
+        });
+      });
+
+      document.getElementById('todoForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const input = document.getElementById('todoInput');
+        const text = input.value.trim();
+        if (!text) return;
+        const todo = {
+          id: genId(), text: text, kind: newTodoKind, done: false, doneDate: '', lastCheckedDate: '', streak: 0,
+          createdAt: Date.now(), updatedAt: Date.now()
+        };
+        state.todos.push(todo);
+        input.value = '';
+        render();
+        pushTodo(todo);
+        showToast('할 일을 추가했어요');
+      });
+
+      // ----------------------------- Add Memo -----------------------------
+      document.getElementById('memoPinToggle').addEventListener('click', function () {
+        newMemoPinned = !newMemoPinned;
+        document.getElementById('memoPinToggle').classList.toggle('selected', newMemoPinned);
+      });
+
+      document.getElementById('memoForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const input = document.getElementById('memoInput');
+        const text = input.value.trim();
+        if (!text) return;
+        const now = new Date();
+        const dateLabel = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        const memo = { id: genId(), text: text, pinned: newMemoPinned, dateLabel: dateLabel, createdAt: Date.now(), updatedAt: Date.now() };
+        state.memos.push(memo);
+        input.value = '';
+        newMemoPinned = false;
+        document.getElementById('memoPinToggle').classList.remove('selected');
+        render();
+        pushMemo(memo);
+        showToast('메모를 저장했어요');
+      });
+
+      // ----------------------------- Todo Sheet -----------------------------
+      function openTodoSheet(todo) {
+        editingTodoId = todo.id;
+        editingTodoKind = todo.kind || 'daily';
+        document.getElementById('editTodoText').value = todo.text;
+        document.querySelectorAll('[data-edit-kind]').forEach(function (b) {
+          b.classList.toggle('selected', b.dataset.editKind === editingTodoKind);
+        });
+        document.getElementById('todoBackdrop').classList.add('open');
+      }
+      function closeTodoSheet() {
+        editingTodoId = null;
+        document.getElementById('todoBackdrop').classList.remove('open');
+      }
+      document.getElementById('closeTodoSheet').addEventListener('click', closeTodoSheet);
+      document.getElementById('todoBackdrop').addEventListener('click', function (e) {
+        if (e.target.id === 'todoBackdrop') closeTodoSheet();
+      });
+      document.querySelectorAll('[data-edit-kind]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          editingTodoKind = btn.dataset.editKind;
+          document.querySelectorAll('[data-edit-kind]').forEach(function (b) {
+            b.classList.toggle('selected', b.dataset.editKind === editingTodoKind);
+          });
+        });
+      });
+      document.getElementById('saveTodoBtn').addEventListener('click', function () {
+        if (!editingTodoId) return;
+        const todo = state.todos.find(function (x) { return x.id === editingTodoId; });
+        if (!todo) return;
+        const text = document.getElementById('editTodoText').value.trim();
+        if (!text) return;
+        todo.text = text;
+        todo.kind = editingTodoKind;
+        todo.updatedAt = Date.now();
+        closeTodoSheet();
+        render();
+        pushTodo(todo);
+        showToast('수정했어요');
+      });
+      document.getElementById('deleteTodoBtn').addEventListener('click', function () {
+        if (!editingTodoId) return;
+        const id = editingTodoId;
+        state.todos = state.todos.filter(function (x) { return x.id !== id; });
+        closeTodoSheet();
+        render();
+        removeTodoRow(id);
+        showToast('삭제했어요');
+      });
+
+      // ----------------------------- Memo Sheet -----------------------------
+      function openMemoSheet(memo) {
+        editingMemoId = memo.id;
+        editingMemoPinned = Boolean(memo.pinned);
+        document.getElementById('editMemoText').value = memo.text || '';
+        document.getElementById('editMemoPinBtn').classList.toggle('selected', editingMemoPinned);
+        document.getElementById('memoBackdrop').classList.add('open');
+      }
+      function closeMemoSheet() {
+        editingMemoId = null;
+        document.getElementById('memoBackdrop').classList.remove('open');
+      }
+      document.getElementById('closeMemoSheet').addEventListener('click', closeMemoSheet);
+      document.getElementById('memoBackdrop').addEventListener('click', function (e) {
+        if (e.target.id === 'memoBackdrop') closeMemoSheet();
+      });
+      document.getElementById('editMemoPinBtn').addEventListener('click', function () {
+        editingMemoPinned = !editingMemoPinned;
+        document.getElementById('editMemoPinBtn').classList.toggle('selected', editingMemoPinned);
+      });
+      document.getElementById('memoToTodoBtn').addEventListener('click', function () {
+        const text = document.getElementById('editMemoText').value.trim();
+        if (!text) return;
+        const firstLine = splitMemoTitleBody(text).title;
+        const todo = { id: genId(), text: firstLine, kind: 'once', done: false, doneDate: '', lastCheckedDate: '', streak: 0, createdAt: Date.now(), updatedAt: Date.now() };
+        state.todos.push(todo);
+        closeMemoSheet();
+        render();
+        pushTodo(todo);
+        showToast('오늘 할 일로 보냈어요');
+      });
+      document.getElementById('saveMemoBtn').addEventListener('click', function () {
+        if (!editingMemoId) return;
+        const memo = state.memos.find(function (x) { return x.id === editingMemoId; });
+        if (!memo) return;
+        const text = document.getElementById('editMemoText').value.trim();
+        if (!text) return;
+        const now = new Date();
+        memo.text = text;
+        memo.pinned = editingMemoPinned;
+        memo.dateLabel = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        memo.updatedAt = Date.now();
+        closeMemoSheet();
+        render();
+        pushMemo(memo);
+        showToast('메모를 수정했어요');
+      });
+      document.getElementById('deleteMemoBtn').addEventListener('click', function () {
+        if (!editingMemoId) return;
+        const id = editingMemoId;
+        state.memos = state.memos.filter(function (x) { return x.id !== id; });
+        closeMemoSheet();
+        render();
+        removeMemoRow(id);
+        showToast('삭제했어요');
+      });
+
+      // ----------------------------- Tabs & Search -----------------------------
+      document.getElementById('tabHome').addEventListener('click', function () {
+        currentTab = 'home';
+        sessionStorage.setItem('memo_tab', currentTab);
+        render();
+      });
+      document.getElementById('tabMemos').addEventListener('click', function () {
+        currentTab = 'memos';
+        sessionStorage.setItem('memo_tab', currentTab);
+        render();
+      });
+      document.getElementById('memoSearch').addEventListener('input', render);
+      document.querySelectorAll('[data-memo-filter]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          memoFilter = btn.dataset.memoFilter;
+          document.querySelectorAll('[data-memo-filter]').forEach(function (b) {
+            b.classList.toggle('selected', b.dataset.memoFilter === memoFilter);
+          });
+          render();
+        });
+      });
+
+      // ----------------------------- Sync bar actions -----------------------------
+      document.getElementById('copyLinkBtn').addEventListener('click', async function () {
+        const url = syncLink();
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            ok = true;
+          }
+        } catch (_) { ok = false; }
+        if (!ok) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch (_) { ok = false; }
+        }
+        showToast(ok ? '동기화 링크를 복사했어요 — 폰이나 다른 PC에서 열면 같은 공간이에요' : '복사가 막혀 있어요. 주소창의 링크를 복사해 주세요');
+      });
+
+      function openKeySheet() {
+        document.getElementById('currentKeyPreview').textContent = '현재 키: ' + workspaceId;
+        document.getElementById('keyInput').value = '';
+        document.getElementById('keyBackdrop').classList.add('open');
+        setTimeout(function () { document.getElementById('keyInput').focus(); }, 50);
+      }
+      function closeKeySheet() {
+        document.getElementById('keyBackdrop').classList.remove('open');
+      }
+      document.getElementById('changeKeyBtn').addEventListener('click', openKeySheet);
+      document.getElementById('closeKeySheet').addEventListener('click', closeKeySheet);
+      document.getElementById('cancelKeyBtn').addEventListener('click', closeKeySheet);
+      document.getElementById('keyBackdrop').addEventListener('click', function (e) {
+        if (e.target.id === 'keyBackdrop') closeKeySheet();
+      });
+      function applyKeyFromInput() {
+        const raw = document.getElementById('keyInput').value;
+        const k = extractKey(raw);
+        if (!k) { showToast('키 형식이 올바르지 않아요 (영문·숫자·-·_ 8~64자)'); return; }
+        closeKeySheet();
+        if (k === workspaceId) { showToast('이미 이 키에 연결되어 있어요'); return; }
+        setHash(k);
+        initWorkspace(k);
+        showToast('새 동기화 키에 연결했어요');
+      }
+      document.getElementById('applyKeyBtn').addEventListener('click', applyKeyFromInput);
+      document.getElementById('keyInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); applyKeyFromInput(); }
+      });
+
+      window.addEventListener('hashchange', function () {
+        const k = parseKeyFromHash();
+        if (k && k !== workspaceId) initWorkspace(k);
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && Date.now() - lastPullAt > 4000) pullAll();
+      });
+      setInterval(function () {
+        if (document.visibilityState === 'visible' && Date.now() - lastPullAt > 12000) pullAll();
+      }, 15000);
+
+      // ----------------------------- Boot -----------------------------
+      hydrateIcons(document);
+      let initialKey = parseKeyFromHash();
+      if (!initialKey) {
+        initialKey = generateKey();
+        setHash(initialKey);
+        setTimeout(function () { showToast('새 동기화 공간을 만들었어요 — 링크를 복사해 폰에서도 열어 보세요'); }, 400);
+      }
+      currentTab = sessionStorage.getItem('memo_tab') || 'home';
+      initWorkspace(initialKey);
+    })();
+  </script>
+</body>
+</html>
