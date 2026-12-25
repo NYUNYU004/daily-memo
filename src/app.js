@@ -838,7 +838,7 @@ function placeItemOnCanvas(itemId) {
 }
 
 /* ----------------------------------------------------------------------------
-   P0/P1 요약 스트립 (PC 좌측 상단 — 컴팩트 칩: 오늘/지난 마감/마감 임박/프로젝트/미완료·보류)
+   P0/P1/P2 요약 스트립 (PC 좌측 상단 — 컴팩트 칩: 오늘/마감 임박/진행 프로젝트, 지난 마감은 1건 이상일 때만)
    -------------------------------------------------------------------------- */
 
 const summaryStrip = $('#summary-strip');
@@ -846,11 +846,18 @@ const summaryStrip = $('#summary-strip');
 function renderSummary() {
   const st = store.getState();
   const counts = getSummaryCounts(st, store.today());
-  $('#sum-today').textContent = String(counts.today);
-  $('#sum-overdue').textContent = String(counts.overdue || 0);
-  $('#sum-duesoon').textContent = String(counts.dueSoon);
-  $('#sum-projects').textContent = String(counts.projects);
-  $('#sum-pending').textContent = String(counts.pending);
+  const todayEl = $('#sum-today');
+  const overdueEl = $('#sum-overdue');
+  const dueSoonEl = $('#sum-duesoon');
+  const projectsEl = $('#sum-projects');
+  if (todayEl) todayEl.textContent = String(counts.today);
+  if (overdueEl) overdueEl.textContent = String(counts.overdue || 0);
+  if (dueSoonEl) dueSoonEl.textContent = String(counts.dueSoon);
+  if (projectsEl) projectsEl.textContent = String(counts.projects);
+  // P2: 지난 마감 칩은 1건 이상일 때만 표시(0건이면 숨김)
+  const overdueCount = counts.overdue || 0;
+  const overdueChip = $('#chip-overdue');
+  if (overdueChip) overdueChip.hidden = overdueCount === 0;
   const af = st.settings.activeFilter;
   const current = af && af.kind === 'summary' ? af.summary : null;
   summaryStrip.querySelectorAll('[data-summary]').forEach((b) => {
@@ -1154,12 +1161,13 @@ function renderQuestionPopup() {
 
   // ---- 지금 질문: 한 번에 1개 ----
   if (!due.length) {
-    questionNow.innerHTML = `<div class="q-empty">지금 처리할 질문이 없어요.<br/>보류했던 질문은 <b>질문함</b>에서 다시 열 수 있어요.</div>`;
+    questionNow.innerHTML = `<div class="q-empty">지금 처리할 질문이 없어요.<br/>위의 <b>새 질문 찾기</b>를 누르면 기기 안 데이터만 분석해 질문을 만들어요.</div>`;
   } else {
     const q = due[0];
     const total = due.length;
     questionNow.innerHTML = `
       <div class="q-progress">질문 1 / ${total} · 한 번에 하나씩만 물어봐요${q.status === 'snoozed' ? ' (보류 후 다시 도래)' : ''}</div>
+      ${q.source === 'local-ai' ? `<span class="q-reason">로컬 AI · ${esc(q.reason || '상태 분석')}</span>` : ''}
       <p class="q-title">${esc(q.text)}</p>
       ${q.hint ? `<p class="q-hint">${esc(q.hint)}</p>` : ''}
       <div class="q-choices">
@@ -1192,7 +1200,7 @@ function renderQuestionPopup() {
         <label><input type="radio" name="q-remind-mode" value="push" data-q-remind="${q.id}" ${q.remindMode === 'push' ? 'checked' : ''}/> 푸시 알림</label>
         <label><input type="radio" name="q-remind-mode" value="email" data-q-remind="${q.id}" ${q.remindMode === 'email' ? 'checked' : ''}/> 이메일 요약</label>
       </div>
-      <div class="q-note">재질문 시점(보류)은 할 일의 기한(<code>dueAt</code>)과 <b>독립</b>적으로 관리됩니다 — 질문을 미뤄도 할 일 마감일은 바뀌지 않아요.<br/>알림 발송 자체는 시뮬레이션입니다(실제 푸시·이메일은 나가지 않음).</div>`;
+      <div class="q-note">재질문 시점(보류)은 할 일의 기한(<code>dueAt</code>)과 <b>독립</b>적으로 관리됩니다 — 질문을 미뤄도 할 일 마감일은 바뀌지 않아요.<br/>로컬 AI 질문은 기기 안 데이터만 분석하며 외부로 전송하지 않습니다. 알림 발송 자체는 시뮬레이션입니다(실제 푸시·이메일은 나가지 않음).</div>`;
   }
 
   // ---- 질문함 ----
@@ -1229,6 +1237,7 @@ function ensureMobileMode() {
   }
 }
 function openQuestionPopup() {
+  store.generateLocalQuestions();
   qPopupOpen = true;
   if (document.body.classList.contains('mobile-mode')) {
     if (questionPopup.parentElement !== document.body) document.body.appendChild(questionPopup);
@@ -1280,11 +1289,23 @@ questionPopup.addEventListener('click', (e) => {
     closeQuestionPopup();
     return;
   }
+  if (e.target.closest('#q-generate')) {
+    const created = store.generateLocalQuestions();
+    questionTab = 'now';
+    renderQuestionPopup();
+    updateBell();
+    toast(created.length ? `로컬 AI 질문 ${created.length}개를 만들었어요.` : '지금 새로 만들 질문이 없어요.', created.length ? 'success' : '');
+    return;
+  }
   const choice = e.target.closest('[data-q-choice]');
   if (choice) {
+    const before = store.getState().questions.find((q) => q.id === choice.dataset.qid);
     store.answerQuestion(choice.dataset.qid, choice.dataset.qChoice);
+    store.generateLocalQuestions();
     customSnoozeOpen = false;
-    toast(`답변 저장: “${choice.dataset.qChoice}”`, 'success');
+    toast(before && before.choiceActions && before.choiceActions[choice.dataset.qChoice]
+      ? `답변을 항목에 반영했어요: “${choice.dataset.qChoice}”`
+      : `답변 저장: “${choice.dataset.qChoice}”`, 'success');
     return;
   }
   const snz = e.target.closest('[data-q-snooze]');
@@ -1350,9 +1371,12 @@ questionPopup.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  if (qPopupOpen && !e.target.closest('.bell-wrap')) closeQuestionPopup();
-  if (!settingsPopup.hidden && !e.target.closest('.settings-wrap')) settingsPopup.hidden = true;
-  if (syncPopupOpen && !e.target.closest('.sync-wrap') && !e.target.closest('#sync-popup')) closeSyncPopup();
+  if (!e.target || !e.target.closest) return;
+  // 모바일 뷰에서 연 팝업/시트는 헤더 버튼 클릭 직후 같은 이벤트로 닫히지 않도록 제외한다.
+  const fromMobile = !!e.target.closest('#mobile-view');
+  if (qPopupOpen && !fromMobile && !e.target.closest('.bell-wrap') && !e.target.closest('#question-popup')) closeQuestionPopup();
+  if (!settingsPopup.hidden && !fromMobile && !e.target.closest('.settings-wrap')) settingsPopup.hidden = true;
+  if (syncPopupOpen && !fromMobile && !e.target.closest('.sync-wrap') && !e.target.closest('#sync-popup')) closeSyncPopup();
 });
 
 /* ----------------------------------------------------------------------------
@@ -1885,6 +1909,7 @@ async function boot() {
   } catch (err) {
     console.warn('[PPLAN] IndexedDB load failed — 메모리 상태로 동작합니다.', err);
   }
+  store.generateLocalQuestions();
   renderAll();
   // P1: URL 해시(#sync=...) 또는 저장된 코드가 있으면 자동 연결 — 없으면 로컬 전용(no-op)
   try {
