@@ -72,12 +72,14 @@ export function attachBentoDrag(container, opts) {
   let drag = null;
   let settling = false;
 
+  function isCard(el) {
+    return !!(el && el.classList && el.dataset && el.dataset.bento && (el.classList.contains('bento-card') || el.classList.contains('m-bento-card')));
+  }
   function getCards() {
     const out = [];
     const kids = container.children || [];
     for (let i = 0; i < kids.length; i += 1) {
-      const el = kids[i];
-      if (el && el.classList && el.classList.contains('bento-card') && el.dataset && el.dataset.bento) out.push(el);
+      if (isCard(kids[i])) out.push(kids[i]);
     }
     return out;
   }
@@ -110,8 +112,8 @@ export function attachBentoDrag(container, opts) {
     const t = e.target;
     const handle = t && t.closest ? t.closest('[data-bento-grip]') : null;
     if (!handle || !container.contains(handle)) return;
-    const card = handle.closest ? handle.closest('.bento-card') : null;
-    if (!card || card.parentNode !== container) return;
+    const card = handle.closest ? handle.closest('[data-bento]') : null;
+    if (!isCard(card) || card.parentNode !== container) return;
     if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
     const rect = card.getBoundingClientRect();
     if (!rect || !rect.width) return;
@@ -234,8 +236,8 @@ export function attachBentoDrag(container, opts) {
     const t = e.target;
     const handle = t && t.closest ? t.closest('[data-bento-grip]') : null;
     if (!handle || !container.contains(handle)) return;
-    const card = handle.closest('.bento-card');
-    if (!card || card.parentNode !== container) return;
+    const card = handle.closest('[data-bento]');
+    if (!isCard(card) || card.parentNode !== container) return;
     let delta = 0;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') delta = -1;
     else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') delta = 1;

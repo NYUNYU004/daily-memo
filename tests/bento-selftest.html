@@ -186,9 +186,9 @@
         await sleep(70);
         const kpiTodayAfter = doc.querySelector('.kpi-today .kpi-value').textContent.trim();
         const kpiPctAfter = doc.querySelector('.kpi-completion .kpi-value').textContent.trim();
-        const ringAfter = parseFloat(win.getComputedStyle(doc.querySelector('[data-ring]')).strokeDashoffset);
+        const ringTarget = parseFloat(doc.querySelector('[data-ring]').style.strokeDashoffset);
         add('완료 클릭 즉시 store 상태 done + 완료 모션(is-leaving 행)', exStatusNow === 'done' && leavingNow, `status=${exStatusNow} leaving=${leavingNow}`);
-        add('완료 → KPI 오늘 3 · 완료율 25% · 링 dashoffset 0.65s 전환 시작', kpiTodayAfter === '3' && kpiPctAfter === '25%' && ringAfter !== ringBefore, `${kpiTodayAfter} / ${kpiPctAfter} / ring ${ringBefore}→${ringAfter}`);
+        add('완료 → KPI 오늘 3 · 완료율 25% · 링 목표 dashoffset 75 로 전환', kpiTodayAfter === '3' && kpiPctAfter === '25%' && Math.abs(ringTarget - 75) < 0.5 && ringBefore === 100, `${kpiTodayAfter} / ${kpiPctAfter} / ring ${ringBefore}→${ringTarget}`);
         add('완료 → 상단 요약 스트립(1/4 완료) · 좌측 목록 is-done 동기화', doc.querySelector('#sum-completion').textContent.indexOf('1/4') !== -1 && !!doc.querySelector(`#left-scroll .row.is-done[data-item-id="${exId}"]`));
         const btnTransition = win.getComputedStyle(doneBtn).transitionTimingFunction || '';
         add('원클릭 버튼 탄성 커브(cubic-bezier(.3, 1.5, .5, 1)) + active scale', doc.querySelector('.bento-act') && win.getComputedStyle(doc.querySelector('.bento-act')).transitionTimingFunction.indexOf('cubic-bezier(0.3, 1.5, 0.5, 1)') !== -1, win.getComputedStyle(doc.querySelector('.bento-act')).transitionTimingFunction);
