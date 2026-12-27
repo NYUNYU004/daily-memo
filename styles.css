@@ -4806,6 +4806,25 @@ body.mobile-mode.m-canvas .m-scroll { display: none; }
 body.mobile-mode.m-canvas .m-tabs { pointer-events: auto; background: var(--top); }
 body.mobile-mode.m-canvas .canvas-toolbar { top: 8px; right: 8px; max-width: calc(100% - 16px); overflow-x: auto; }
 body.mobile-mode.m-canvas .canvas-scope { top: 54px; left: 8px; }
+/* PC 데스크톱의 '모바일 390px 보기' 미리보기에서는 캔버스도 390px 폼 안에 맞춘다 */
+body.mobile-mode.m-canvas:not(.mobile-real) .app-shell {
+  left: 50%;
+  right: auto;
+  top: 16px;
+  bottom: auto;
+  height: calc(min(844px, 100vh - 32px) - 56px);
+  width: 390px;
+  transform: translateX(-50%);
+  border-radius: 29px 29px 0 0;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .65);
+}
+body.mobile-mode.m-canvas:not(.mobile-real) .mobile-frame {
+  width: 390px;
+  margin: 0 auto;
+  height: min(844px, 100vh - 32px);
+  max-height: none;
+}
 
 @media (max-width: 1200px) {
   .view-switch-btn { padding: 0 8px; font-size: 11.5px; }

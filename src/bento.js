@@ -179,7 +179,10 @@ export function attachBentoDrag(container, opts) {
     }
     if (!target) return;
     const r = target.getBoundingClientRect();
-    const before = e.clientX < r.left + r.width / 2 && e.clientY < r.top + r.height * 0.72;
+    // 2열 그리드(PC)에서는 좌/우 절반, 1열(모바일)에서는 위/아래 절반으로 앞뒤 삽입 위치를 정한다
+    const cr = typeof container.getBoundingClientRect === 'function' ? container.getBoundingClientRect() : null;
+    const multiCol = !!(cr && cr.width > 0 && r.width < cr.width * 0.8);
+    const before = multiCol ? e.clientX < r.left + r.width / 2 : e.clientY < r.top + r.height / 2;
     if (before) {
       if (drag.slot.nextElementSibling !== target) container.insertBefore(drag.slot, target);
     } else if (drag.slot.previousElementSibling !== target) {
