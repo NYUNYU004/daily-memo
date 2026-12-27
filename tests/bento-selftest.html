@@ -119,7 +119,8 @@
         const barEl = doc.querySelector('.bento-proj .bento-bar i');
         const barTransition = barEl ? win.getComputedStyle(barEl).transitionProperty : '';
         add('진행률 바 width transition + 완료율 링 dashoffset transition', barTransition.indexOf('width') !== -1 && win.getComputedStyle(ring).transitionProperty.indexOf('stroke-dashoffset') !== -1, `${barTransition} / ${win.getComputedStyle(ring).transitionProperty}`);
-        add('시드 50% 진행률 바 실제 폭 50%', barEl && Math.abs(barEl.getBoundingClientRect().width / barEl.parentElement.getBoundingClientRect().width - 0.5) < 0.05, barEl ? (barEl.getBoundingClientRect().width / barEl.parentElement.getBoundingClientRect().width).toFixed(2) : 'none');
+        await sleep(750); // 0% → 50% 진행률 바 width transition 이 끝날 때까지
+        add('시드 50% 진행률 바 실제 폭 50% (transition 후)', barEl && Math.abs(barEl.getBoundingClientRect().width / barEl.parentElement.getBoundingClientRect().width - 0.5) < 0.05, barEl ? (barEl.getBoundingClientRect().width / barEl.parentElement.getBoundingClientRect().width).toFixed(2) : 'none');
 
         // ---------- 3. 드래그 재배치 모션: 기울기 · 점선 슬롯 · 스왑 · localStorage ----------
         const focusCard = doc.querySelector('.bento-card[data-bento="focus"]');
