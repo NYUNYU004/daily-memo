@@ -1030,8 +1030,11 @@ function bentoQHtml(q, primary, linkedTitle, leaving) {
     ? primary.choices
         .map((c, i) => {
           const first = i === 0;
-          const label = first && primary.isToday ? '오늘로 확정' : c;
-          return `<button type="button" class="bento-act${first && primary.isToday ? ' act-confirm' : ''}" data-bento-act="q-answer" data-qid="${q.id}" data-choice="${esc(c)}">${esc(label)}</button>`;
+          if (first && primary.isToday) {
+            // ‘오늘로 확정’ 은 confirmQuestionToday 로 처리(선택지 답변 + 연결 항목 실행 예정일 오늘로)
+            return `<button type="button" class="bento-act act-confirm" data-bento-act="q-confirm" data-qid="${q.id}" title="${esc(c)}">오늘로 확정</button>`;
+          }
+          return `<button type="button" class="bento-act" data-bento-act="q-answer" data-qid="${q.id}" data-choice="${esc(c)}">${esc(c)}</button>`;
         })
         .join('')
     : `<button type="button" class="bento-act act-confirm" data-bento-act="q-confirm" data-qid="${q.id}">${esc(primary.label)}</button>`;
