@@ -126,7 +126,7 @@ async function run() {
   await waitFor(() => api() && api().store && api().store.getState().items, 12000);
   await sleep(400);
   const W = win();
-  const store = api().store;
+  let store = api().store;
   api().setPcView('canvas');
   await sleep(260);
   const d0 = setupData();
@@ -755,6 +755,7 @@ async function run() {
   await sleep(500);
   await waitFor(() => api() && api().store && api().store.getState().items && win().__r12reloadMark === undefined && win().document.readyState === 'complete', 12000);
   await sleep(700);
+  store = api().store; // 새로고침 후 새 창의 store 를 사용한다
   api().setPcView('canvas');
   await sleep(320);
   const loaded = { ws: wsState(), view: S().canvas.view, itemsCount: Object.keys(S().items).length, t2done: S().items[d0.t2] && S().items[d0.t2].status, edgeToT2: S().edges.some((e) => e.type === 'parent_child' && e.to === d0.t2) };
@@ -858,12 +859,17 @@ async function run() {
   }
   touchTap($('#node-layer .node[data-item-id="' + dJ.c1 + '"]'));
   await sleep(140);
+  const selJ1 = api().canvas.getSelection();
   touchTap($('#node-layer .node[data-item-id="' + dJ.c2 + '"]'));
   await sleep(140);
-  touchTap($('.ws-w-today .ws-w-head'));
-  await sleep(140);
+  const selJ2 = api().canvas.getSelection();
+  const wHeadJ = $('.ws-w-today .ws-w-head');
+  touchTap(wHeadJ);
+  const selJ3im = api().canvas.getSelection();
+  await sleep(160);
   const selMulti = api().canvas.getSelection();
-  add('J4. 다중 선택 모드: 터치 탭으로 요소 선택/해제(Shift 없음)', selMulti.nodes.length === 2 && selMulti.widgets.length === 1 && doc().body.classList.contains('ws-multi-mode'), JSON.stringify({ n: selMulti.nodes.length, w: selMulti.widgets }));
+  add('J4. 다중 선택 모드: 터치 탭으로 요소 선택/해제(Shift 없음)', selMulti.nodes.length === 2 && selMulti.widgets.length === 1 && doc().body.classList.contains('ws-multi-mode'),
+    JSON.stringify({ s1: [selJ1.nodes.length, selJ1.widgets], s2: [selJ2.nodes.length, selJ2.widgets], s3: [selJ3im.nodes.length, selJ3im.widgets], s4: [selMulti.nodes.length, selMulti.widgets], multi: doc().body.classList.contains('ws-multi-mode'), headRect: wHeadJ ? [Math.round(wHeadJ.getBoundingClientRect().left), Math.round(wHeadJ.getBoundingClientRect().top)] : null }));
   // 선택된 요소 함께 터치 드래그 이동
   const nJbefore = { ...S().canvas.nodes[$('#node-layer .node[data-item-id="' + dJ.c1 + '"]').dataset.nodeId] };
   const wJbefore = { x: wsState().widgets.today.x, y: wsState().widgets.today.y };

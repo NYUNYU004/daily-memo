@@ -38,7 +38,7 @@ import {
   addDaysStr,
   buildUnifiedLeftModel,
   keepVisibleByDoneFilter,
-} from './store.js?v=r12-20261228e';
+} from './store.js?v=r12-20261228f';
 import {
   WS_WIDGET_KEYS,
   WS_WIDGET_TITLE,
@@ -49,8 +49,8 @@ import {
   computeResizeSnap,
   dockInsertIndex,
   defaultWidgetCoords,
-} from './workspace.js?v=r12-20261228e';
-import { parseExternalTextLines } from './nlp.js?v=r12-20261228e';
+} from './workspace.js?v=r12-20261228f';
+import { parseExternalTextLines } from './nlp.js?v=r12-20261228f';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -1442,8 +1442,8 @@ export function createCanvasController({ store, root, ui }) {
       store.beginBatch('요소 이동');
       try {
         if (d.guide && d.attachTarget) { /* 부착 위치는 아래 단일 경로에서 처리 */ }
-        if (moves.length) store.moveNodes(moves, { checkpoint: false, defer: true });
-        for (const [wid, wst] of d.widgetStarts || new Map()) store.setWidgetState(wid, { x: Math.round(wst.x + ddx), y: Math.round(wst.y + ddy) }, { label: '요소 이동', history: false });
+        if (moves.length) store.moveNodes(moves, { checkpoint: true, defer: true });
+        for (const [wid, wst] of d.widgetStarts || new Map()) store.setWidgetState(wid, { x: Math.round(wst.x + ddx), y: Math.round(wst.y + ddy) }, { label: '요소 이동' });
         for (const [sid, ss] of d.stickyStarts || new Map()) store.updateSticky(sid, { x: Math.round(ss.x + ddx), y: Math.round(ss.y + ddy) }, { defer: true });
         const stx = state().stickies[d.stickyId];
         if (stx) {
@@ -3903,9 +3903,9 @@ export function createCanvasController({ store, root, ui }) {
     store.beginBatch(d.nodeStarts.size || d.stickyStarts.size || d.widgetStarts.size > 1 ? '요소 이동' : '위젯 이동');
     try {
       for (const [id, st] of d.widgetStarts) {
-        store.setWidgetState(id, { x: Math.round(st.x + dx), y: Math.round(st.y + dy) }, { label: '위젯 이동', history: false });
+        store.setWidgetState(id, { x: Math.round(st.x + dx), y: Math.round(st.y + dy) }, { label: '위젯 이동' });
       }
-      if (moves.length) store.moveNodes(moves, { checkpoint: false, defer: true });
+      if (moves.length) store.moveNodes(moves, { checkpoint: true, defer: true });
       for (const [sid, st] of d.stickyStarts) {
         store.updateSticky(sid, { x: Math.round(st.x + dx), y: Math.round(st.y + dy) }, { defer: true });
       }
@@ -4145,8 +4145,8 @@ export function createCanvasController({ store, root, ui }) {
     }
   }
 
-  function cleanupWsItemDrag() {
-    const d = wsItemDrag;
+  function cleanupWsItemDrag(dArg) {
+    const d = dArg || wsItemDrag;
     if (!d) return;
     if (d.ghost && d.ghost.parentElement) d.ghost.parentElement.removeChild(d.ghost);
     if (d.row) d.row.classList.remove('is-dragging');
@@ -4158,7 +4158,7 @@ export function createCanvasController({ store, root, ui }) {
     if (!d) return;
     wsItemDrag = null;
     releasePointer(viewport, d.pointerId);
-    cleanupWsItemDrag();
+    cleanupWsItemDrag(d);
     if (cancelled || e && e.type === 'pointercancel' || !d.active) return;
     const s = state();
     const item = s.items[d.itemId];
@@ -4955,7 +4955,7 @@ export function createCanvasController({ store, root, ui }) {
 
   function cancelSingleGestureForPinch() {
     if (wsResize) { wsResize = null; }
-    if (wsItemDrag) { wsItemDrag = null; cleanupWsItemDrag(); }
+    if (wsItemDrag) { const dI2 = wsItemDrag; wsItemDrag = null; cleanupWsItemDrag(dI2); }
     if (wsDrag) { const dW = wsDrag; wsDrag = null; if (dW.ghostEl && dW.ghostEl.parentElement) dW.ghostEl.parentElement.removeChild(dW.ghostEl); if (dW.el) dW.el.classList.remove('ws-undock-source'); hideDockPreview(); }
     if (wsDockResize) wsDockResize = null;
     if (wsSepDrag) wsSepDrag = null;
@@ -5793,9 +5793,9 @@ export function createCanvasController({ store, root, ui }) {
           const ddy = d.lastDy || 0;
           store.beginBatch(moves.length + wStarts.size + sStarts.size > 1 ? '요소 이동' : '노드 이동');
           try {
-            if (moves.length) store.moveNodes(moves, { checkpoint: false });
+            if (moves.length) store.moveNodes(moves, { checkpoint: true });
             for (const [wid, wst] of wStarts) {
-              store.setWidgetState(wid, { x: Math.round(wst.x + ddx), y: Math.round(wst.y + ddy) }, { label: '요소 이동', history: false });
+              store.setWidgetState(wid, { x: Math.round(wst.x + ddx), y: Math.round(wst.y + ddy) }, { label: '요소 이동' });
             }
             for (const [sid, sst] of sStarts) {
               store.updateSticky(sid, { x: Math.round(sst.x + ddx), y: Math.round(sst.y + ddy) }, { defer: true });
@@ -5803,6 +5803,8 @@ export function createCanvasController({ store, root, ui }) {
           } finally {
             store.endBatch();
           }
+          renderStickies();
+          renderEdges();
           const totalMoved = moves.length + wStarts.size + sStarts.size;
           if (ui && ui.toast) ui.toast(totalMoved > 1 ? `선택한 요소 ${totalMoved}개를 함께 이동했어요.` : `노드 ${totalMoved}개 이동 · 위치가 수동 위치로 저장됩니다`);
         }
