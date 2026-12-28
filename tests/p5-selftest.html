@@ -431,9 +431,13 @@
           add('I2 삭제 모달 문구: 삭제하시겠습니까? / 삭제 · 영구 삭제 문구 없음', !modal.hidden && title === '삭제하시겠습니까?' && ok === '삭제' && !/영구/.test(title + ok + msg), `${title} / ${ok}`);
           add('I3 모달에 다음부터 묻지 않기 체크박스', !!skip && /다음부터 묻지 않기/.test(doc.querySelector('#confirm-extra').innerText));
           skip.checked = true;
+          const delCalls = [];
+          const origDelete = store.deleteItems;
+          store.deleteItems = function (ids, meta) { delCalls.push((ids || []).slice()); return origDelete.call(store, ids, meta); };
           doc.querySelector('#confirm-ok').click();
           await sleep(80);
-          add('I4 체크 후 삭제 → 즉시 삭제 + localStorage 플래그 저장', win.localStorage.getItem('pplan:skip-delete-confirm') === '1' && modal.hidden && Object.keys(store.getState().items).length === 5, `flag=${win.localStorage.getItem('pplan:skip-delete-confirm')} hidden=${modal.hidden} items=${Object.keys(store.getState().items).length} checked=${skip.checked} errs=${JSON.stringify(win.__p5errs)}`);
+          store.deleteItems = origDelete;
+          add('I4 체크 후 삭제 → 즉시 삭제 + localStorage 플래그 저장', win.localStorage.getItem('pplan:skip-delete-confirm') === '1' && modal.hidden && Object.keys(store.getState().items).length === 5, `flag=${win.localStorage.getItem('pplan:skip-delete-confirm')} hidden=${modal.hidden} items=${Object.keys(store.getState().items).length} checked=${skip.checked} delCalls=${JSON.stringify(delCalls)} errs=${JSON.stringify(win.__p5errs)}`);
 
           // 다음 삭제는 확인 모달 없이 바로
           node = doc.querySelector('#node-layer .node');

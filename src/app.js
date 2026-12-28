@@ -1888,7 +1888,11 @@ leftResizer.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   resizing = { startX: e.clientX, startPct: readStoredLeftWidth(store.getState().settings.leftWidthPct), wsWidth: workspaceEl.clientWidth };
   leftResizer.classList.add('active');
-  leftResizer.setPointerCapture && leftResizer.setPointerCapture(e.pointerId);
+  try {
+    leftResizer.setPointerCapture && leftResizer.setPointerCapture(e.pointerId);
+  } catch (err) {
+    /* 합성 이벤트 등 활성 포인터가 없을 때 무시 */
+  }
 });
 window.addEventListener('pointermove', (e) => {
   if (!resizing) return;
