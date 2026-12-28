@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r11-20261228b';
-import { parseExternalTextLines } from './nlp.js?v=r11-20261228b';
+} from './store.js?v=r11-20261228c';
+import { parseExternalTextLines } from './nlp.js?v=r11-20261228c';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -239,26 +239,20 @@ export function createCanvasController({ store, root, ui }) {
     return { dx: 0, dy: 0 };
   }
 
-  /** 현재 줌 배율에서 DOM 이 실제로 그려낸 카드·포스트잇 크기(world 단위, 소수 유지)를 다시 측정한다.
-   *  offsetWidth/Height 는 정수 반올림 + CSS 변환(scale)과 무관한 레이아웃 값을 주므로
-   *  getBoundingClientRect()/zoom 으로 실제 렌더 크기를 읽어 포트 중심(y + h/2)과 연결선이 1px 이내로 맞게 한다. */
+  /** 현재 DOM 이 실제로 그려낸 카드·포스트잇의 레이아웃 크기(world 단위)를 다시 측정한다.
+   *  getBoundingClientRect()/zoom 은 화면 픽셀 양자화 오차가 배율에 반비례해 커지므로(축소할수록 오차 증가)
+   *  변환(scale)의 영향을 받지 않는 offsetWidth/offsetHeight(레이아웃 px)로 측정해 포트·연결선을 맞춘다. */
   function measureSizesFromDom() {
     if (!nodeLayer) return false;
-    const z = Math.max(0.05, currentView().zoom || 1);
     let changed = false;
-    const round2 = (v) => Math.round(v * 100) / 100;
     nodeLayer.querySelectorAll('.node[data-node-id]').forEach((el) => {
       const id = el.dataset.nodeId;
       if (!id) return;
-      let w = 0, h = 0;
-      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-      if (r && r.width > 1 && r.height > 1) { w = r.width / z; h = r.height / z; }
-      else if (el.offsetWidth && el.offsetHeight) { w = el.offsetWidth; h = el.offsetHeight; }
-      else return; // display:none 등으로 측정 불가한 노드는 기존 크기 유지
+      const w = el.offsetWidth, h = el.offsetHeight;
+      if (!(w > 1 && h > 1)) return; // display:none 등으로 측정 불가한 노드는 기존 크기 유지
       const old = sizes.get(id);
-      const nw = round2(w), nh = round2(h);
-      if (!old || Math.abs(old.w - nw) > 0.01 || Math.abs(old.h - nh) > 0.01) {
-        sizes.set(id, { w: nw, h: nh });
+      if (!old || old.w !== w || old.h !== h) {
+        sizes.set(id, { w, h });
         changed = true;
       }
     });
@@ -266,15 +260,11 @@ export function createCanvasController({ store, root, ui }) {
       stickyLayer.querySelectorAll('.sticky[data-sticky-id]').forEach((el) => {
         const id = el.dataset.stickyId;
         if (!id) return;
-        let w = 0, h = 0;
-        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-        if (r && r.width > 1 && r.height > 1) { w = r.width / z; h = r.height / z; }
-        else if (el.offsetWidth && el.offsetHeight) { w = el.offsetWidth; h = el.offsetHeight; }
-        else return;
+        const w = el.offsetWidth, h = el.offsetHeight;
+        if (!(w > 1 && h > 1)) return;
         const old = stickySizes.get(id);
-        const nw = round2(w), nh = round2(h);
-        if (!old || Math.abs(old.w - nw) > 0.01 || Math.abs(old.h - nh) > 0.01) {
-          stickySizes.set(id, { w: nw, h: nh });
+        if (!old || old.w !== w || old.h !== h) {
+          stickySizes.set(id, { w, h });
           changed = true;
         }
       });
@@ -286,17 +276,15 @@ export function createCanvasController({ store, root, ui }) {
     let n = state().canvas.nodes[nodeId];
     if (!n) return null;
     let sz = sizes.get(nodeId);
-    // r11: 캐시된 크기만 믿지 않고 지금 DOM 에 그려진 실제 크기를 읽는다.
+    // r11: 캐시된 크기만 믿지 않고 지금 DOM 의 실제 레이아웃 크기를 읽는다.
     // 폰트가 늦게 로드(font swap)되거나 호버/선택/편집 상태에서 카드 높이가 바뀌면 캐시는 금방 낡는데,
     // 그 상태로 포트(y + h/2)를 계산하면 연결선이 포트에서 어긋난다.
     const el = nodeLayer.querySelector(`.node[data-node-id="${nodeId}"]`);
-    if (el && el.getBoundingClientRect) {
-      const rr = el.getBoundingClientRect();
-      const zz = Math.max(0.05, currentView().zoom || 1);
-      if (rr.width > 1 && rr.height > 1) {
-        const lw = rr.width / zz, lh = rr.height / zz;
-        if (!sz || Math.abs(sz.w - lw) > 0.02 || Math.abs(sz.h - lh) > 0.02) {
-          sz = { w: Math.round(lw * 100) / 100, h: Math.round(lh * 100) / 100 };
+    if (el) {
+      const lw = el.offsetWidth, lh = el.offsetHeight;
+      if (lw > 1 && lh > 1) {
+        if (!sz || sz.w !== lw || sz.h !== lh) {
+          sz = { w: lw, h: lh };
           sizes.set(nodeId, sz);
         }
       }
@@ -806,12 +794,9 @@ export function createCanvasController({ store, root, ui }) {
       if (hidden) { nodeEl.style.display = ''; nodeEl.style.visibility = 'hidden'; }
       const oldSize = sizes.get(node.id);
       if (nodeEl.offsetWidth && nodeEl.offsetHeight) {
-        // 실제 렌더 크기(소수 포함)로 측정 — offsetHeight 정수 반올림으로 포트 중심이 어긋나지 않게
-        const rr = nodeEl.getBoundingClientRect ? nodeEl.getBoundingClientRect() : null;
-        const zz = Math.max(0.05, currentView().zoom || 1);
-        const mw = rr && rr.width > 1 ? rr.width / zz : nodeEl.offsetWidth;
-        const mh = rr && rr.height > 1 ? rr.height / zz : nodeEl.offsetHeight;
-        sizes.set(node.id, { w: Math.round(mw * 100) / 100, h: Math.round(mh * 100) / 100 });
+        // 변환(scale)과 무관한 레이아웃 크기로 측정 — 축소 배율에서도 포트 중심이 정확히 맞는다
+        const mw = nodeEl.offsetWidth, mh = nodeEl.offsetHeight;
+        sizes.set(node.id, { w: mw, h: mh });
       } else if (!oldSize) sizes.set(node.id, { w: isProject ? 420 : LAYOUT.nodeW, h: LAYOUT.nodeH });
       if (hidden) { nodeEl.style.display = 'none'; nodeEl.style.visibility = ''; }
     }
@@ -1085,13 +1070,7 @@ export function createCanvasController({ store, root, ui }) {
       }
 
       stickyLayer.appendChild(elSt);
-      {
-        const rr = elSt.getBoundingClientRect ? elSt.getBoundingClientRect() : null;
-        const zz = Math.max(0.05, currentView().zoom || 1);
-        const sw = rr && rr.width > 1 ? Math.round((rr.width / zz) * 100) / 100 : (elSt.offsetWidth || st.w);
-        const sh = rr && rr.height > 1 ? Math.round((rr.height / zz) * 100) / 100 : (elSt.offsetHeight || (collapsed ? 48 : st.h));
-        stickySizes.set(st.id, { w: sw, h: sh });
-      }
+      stickySizes.set(st.id, { w: elSt.offsetWidth || st.w, h: elSt.offsetHeight || (collapsed ? 48 : st.h) });
       if (isFocusRevealed(st.attachedNodeId || '') || isStickyFocusRevealed(st.id)) elSt.classList.add('focus-temp');
       if (focusState && focusState.glowStickyIds && focusState.glowStickyIds.has(st.id)) elSt.classList.add('focus-glow');
     }

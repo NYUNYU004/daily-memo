@@ -62,8 +62,8 @@ import {
   keepVisibleByDoneFilter,
   isDoneHiddenByFilter,
   RECURRENCE_LABEL,
-} from './store.js?v=r11-20261228b';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r11-20261228b';
+} from './store.js?v=r11-20261228c';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r11-20261228c';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -71,10 +71,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=r11-20261228b';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r11-20261228b';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r11-20261228b';
-import { createMobileView } from './mobile.js?v=r11-20261228b';
+} from './sync.js?v=r11-20261228c';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r11-20261228c';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r11-20261228c';
+import { createMobileView } from './mobile.js?v=r11-20261228c';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
