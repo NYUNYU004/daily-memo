@@ -622,15 +622,17 @@
         await sleep(160);
         const hiddenInLeft = !doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`);
         const hiddenOnCanvas = !nodeEl(nodeOf(doneItem.id)) || nodeEl(nodeOf(doneItem.id)).style.display === 'none' || !nodeEl(nodeOf(doneItem.id)).offsetParent;
-        store.setDoneDisplay('dim');
+        let dimErr = '';
+        try { store.setDoneDisplay('dim'); } catch (e) { dimErr = String(e && e.stack || e); }
         await sleep(160);
+        const layerCount = doc.querySelectorAll('#node-layer .node').length;
         const shownAgain = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`) && !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
         const shownLeft = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`);
         const shownNode = !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
         const nodePresent = !!nodeOf(doneItem.id);
         const elPresent = nodePresent && !!nodeEl(nodeOf(doneItem.id));
         const dispNow = elPresent ? nodeEl(nodeOf(doneItem.id)).style.display : 'no-el';
-        add('E5 완료 작업 숨기기 필터: 명시적으로 선택한 경우에만 목록·캔버스에서 숨김, 해제 시 복귀', hiddenInLeft && hiddenOnCanvas && shownLeft && shownNode, JSON.stringify({ hiddenInLeft, hiddenOnCanvas, shownLeft, shownNode, nodePresent, elPresent, dispNow, doneDisplay: store.getState().settings.doneDisplay }));
+        add('E5 완료 작업 숨기기 필터: 명시적으로 선택한 경우에만 목록·캔버스에서 숨김, 해제 시 복귀', hiddenInLeft && hiddenOnCanvas && shownLeft && shownNode, JSON.stringify({ hiddenInLeft, hiddenOnCanvas, shownLeft, shownNode, nodePresent, elPresent, dispNow, layerCount, dimErr, sameDoc: doc === iframe.contentDocument, doneDisplay: store.getState().settings.doneDisplay }));
         // E6 새로고침(iframe 재로드) 후 메모·부착·상대좌표·접기·정렬 유지
         await reset();
         p0 = itemByTitle('PPLAN 출시 준비');
@@ -745,7 +747,7 @@
         if (ieOpen) { $('#ie-quick-tomorrow').click(); await sleep(200); }
         add('M10b 작업 메뉴의 [내일로 미루기] → 마감일이 내일로 변경', store.getState().items[exM.id].dueAt === (function () { const d = new Date(); d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })(), store.getState().items[exM.id].dueAt);
         // PC·모바일 공통 store 상태 (같은 item.status) + 새로고침 유지
-        store.toggleDone(exM.id); // 이미 완료 취소 후 다시 완료
+        if (store.getState().items[exM.id].status !== 'done') store.toggleDone(exM.id); // 확실히 완료 상태로
         const statusBeforeReload = store.getState().items[exM.id].status;
         await sleep(900);
         await new Promise((resolve) => { iframe.addEventListener('load', () => resolve(true), { once: true }); iframe.src = iframe.src.split('&_r=')[0] + '&_r=' + Date.now(); });
