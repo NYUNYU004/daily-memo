@@ -27,8 +27,8 @@ import {
   effectiveDueAt,
   LAYOUT,
   canAddEdge,
-} from './store.js?v=20261228n';
-import { parseExternalTextLines } from './nlp.js?v=20261228n';
+} from './store.js?v=20261228r';
+import { parseExternalTextLines } from './nlp.js?v=20261228r';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

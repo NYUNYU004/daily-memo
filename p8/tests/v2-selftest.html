@@ -30,7 +30,7 @@
     </header>
     <main>
       <div id="log"></div>
-      <iframe id="app" src="../index.html" title="PLAN.P 프로토타입"></iframe>
+      <iframe id="app" src="../index.html?cachebust=20261228r" title="PLAN.P 프로토타입"></iframe>
     </main>
     <script>
       const logEl = document.getElementById('log');
@@ -988,7 +988,7 @@
           const savedSnap = { view: Object.assign({}, store.getState().canvas.view), filter: Object.assign({}, store.getState().settings.canvasFilter), done: store.getState().settings.doneDisplay, font: store.getState().settings.uiFontScale, leftCollapsed: store.getState().settings.leftCollapsed, detail: store.getState().settings.detailPanelWidth, layout: JSON.parse(JSON.stringify(store.getState().settings.todayLayout)), pcView: store.getState().settings.pcView };
           // reload frame
           const reloaded = new Promise((resolve) => { iframe.addEventListener('load', () => resolve(true), { once: true }); });
-          iframe.src = iframe.src + (iframe.src.indexOf('?') === -1 ? '?r=' + Date.now() : '');
+          iframe.src = (iframe.src.indexOf('&_r=') !== -1 ? iframe.src.split('&_r=')[0] : iframe.src) + '&_r=' + Date.now();
           await reloaded;
           const booted2 = await waitFor(() => iframe.contentWindow && iframe.contentWindow.__lifeOS && iframe.contentWindow.__lifeOS.store, 12000);
           if (booted2) {
@@ -1250,6 +1250,8 @@
 
           // M4~M5: parent_child 1 + related 5 → 모두 단일 공통 버스(busX) 트렁크
           await reset4();
+          store4.resetTo(() => { const st = api4.seedInitialState(); st.items = {}; st.edges = []; st.questions = []; st.canvas.nodes = {}; st.stickies = {}; st.canvas.groups = []; return st; });
+          await sleep4(120);
           const TP = store4.addItem({ title: 'M 부모', category: 'project' }).id;
           store4.placeOnCanvas(TP, 80, 500);
           const mKids = [];
