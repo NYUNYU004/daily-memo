@@ -24,8 +24,8 @@ import {
   bentoPostponePatch,
   bentoTodayPatch,
   effectiveDueAt,
-} from './store.js?v=20261228h';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder } from './bento.js?v=20261228h';
+} from './store.js?v=20261228i';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder } from './bento.js?v=20261228i';
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
