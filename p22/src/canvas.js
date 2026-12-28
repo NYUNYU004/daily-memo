@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r6-20261228';
-import { parseExternalTextLines } from './nlp.js?v=r6-20261228';
+} from './store.js?v=r10-20261228';
+import { parseExternalTextLines } from './nlp.js?v=r10-20261228';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -67,7 +67,7 @@ export function chooseProjectDropTarget(point, draggedRect, candidates) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const ZOOM_MIN = 0.02;
+const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 2.0;
 export const SKIP_DELETE_CONFIRM_KEY = 'pplan:skip-delete-confirm';
 
@@ -3373,6 +3373,61 @@ export function createCanvasController({ store, root, ui }) {
     if (pointers.size > 0) ignoreUntilPointersClear = true;
   }
 
+  function hasActiveItemGesture() {
+    if (drag && drag.kind === 'nodes' && drag.moved) return true;
+    if (drag && drag.kind === 'connect') return true;
+    if (stickyDrag || stickyResize || stickyItemDrag || areaDrag) return true;
+    return false;
+  }
+
+  /* 중단된 드래그·핀치·임시 요소를 모두 깨끗하게 정리한다(blur·pagehide·캡처 소실 시). */
+  function cancelAllPointerGestures() {
+    pointers.clear();
+    if (pinch) endPinch(false);
+    ignoreUntilPointersClear = false;
+    if (areaDrag) { areaDrag = null; render(); }
+    if (subDrag) cancelSubtaskDrag();
+    if (stickyDrag) { stickyDrag = null; clearStickyAttachMarks(); renderStickies(); }
+    if (stickyResize) { stickyResize = null; viewport.classList.remove('sticky-resizing'); renderStickies(); }
+    if (stickyItemDrag) cancelStickyItemDrag();
+    if (drag) {
+      const d = drag;
+      drag = null;
+      if (d.kind === 'nodes') {
+        revertNodeDragVisual(d);
+        hideDropGuide();
+        clearNodeDropMarks();
+        renderEdges();
+        renderGroups();
+        renderMinimap();
+        renderQuickbar();
+      } else if (d.kind === 'pan') {
+        const v = currentView();
+        store.setView({ panX: v.panX, panY: v.panY });
+      } else if (d.kind === 'connect') {
+        cancelConnect(null);
+      } else if (d.kind === 'marquee') {
+        hideMarquee();
+      }
+      viewport.classList.remove('panning', 'connecting', 'marquee-selecting');
+    }
+    if (connecting) cancelConnect(null);
+    if (nodeLayer) nodeLayer.querySelectorAll('.node.dragging').forEach((n) => n.classList.remove('dragging'));
+    if (typeof document !== 'undefined' && document.querySelectorAll) {
+      document.querySelectorAll('.sub-drag-ghost').forEach((g) => g.remove());
+      document.querySelectorAll('.link-choice-menu').forEach((m) => m.remove());
+    }
+    hideGuides();
+    hideDropGuide();
+    clearNodeDropMarks();
+    clearSubtaskDropMarks();
+    viewport.classList.remove('subtask-dragging', 'checklist-drop-canvas');
+    pendingLinkDrop = null;
+    pendingIncorporate = null;
+    hideLinkMenu();
+    hideIncorporateMenu();
+  }
+
   function cancelSingleGestureForPinch() {
     if (areaDrag) { areaDrag = null; render(); }
     if (subDrag) cancelSubtaskDrag();
@@ -3420,6 +3475,11 @@ export function createCanvasController({ store, root, ui }) {
       if (pinch) endPinch(false);
       pointers.clear();
       ignoreUntilPointersClear = false;
+    }
+    // 진행 중인 노드·메모 드래그 중 두 번째 손가락은 핀치 줌으로 전환하지 않고 무시한다(드래그 도중 줌 이탈 방지).
+    if (ptype === 'touch' && hasActiveItemGesture() && !(drag && drag.pointerId === e.pointerId)) {
+      if (e.cancelable) e.preventDefault();
+      return;
     }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: ptype });
     // 두 번째 손가락 → 핀치 줌 + 두 손가락 팬 (진행 중이던 단일 포인터 제스처는 정리)
@@ -5933,11 +5993,12 @@ export function createCanvasController({ store, root, ui }) {
   window.addEventListener('pointercancel', onPointerUp);
   viewport.addEventListener('lostpointercapture', (e) => {
     if (subDrag && subDrag.pointerId === e.pointerId) cancelSubtaskDrag();
+    else if (drag && drag.pointerId === e.pointerId) cancelAllPointerGestures();
   });
-  window.addEventListener('blur', () => { if (subDrag) cancelSubtaskDrag(); });
-  window.addEventListener('pagehide', () => { if (subDrag) cancelSubtaskDrag(); });
+  window.addEventListener('blur', () => { cancelAllPointerGestures(); });
+  window.addEventListener('pagehide', () => { cancelAllPointerGestures(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && subDrag) cancelSubtaskDrag();
+    if (document.hidden) cancelAllPointerGestures();
   });
 
   viewport.addEventListener(
@@ -5945,6 +6006,7 @@ export function createCanvasController({ store, root, ui }) {
     (e) => {
       e.preventDefault();
       if (subDrag) return; // wheel/pinch events cannot change zoom mid-checklist extraction
+      if (drag && drag.kind === 'nodes' && drag.moved) return; // 드래그 도중 휠·트랙패드 확대로 화면이 튀지 않게
       if (e.deltaY) {
         const factor = Math.exp(-e.deltaY * 0.0025);
         zoomBy(factor, { x: e.clientX, y: e.clientY });
