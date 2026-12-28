@@ -7374,8 +7374,15 @@ body.detail-resizing, body.detail-resizing * { user-select: none !important; cur
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 1339px) {
+/* 1280~1440 폭에서도 상단바가 넘치지 않게: 저장 상태 문구·칩 패딩을 줄이고 날짜 표시는 유지 */
+@media (max-width: 1400px) {
+  .save-status { display: none; }
+  #summary-strip .sum-chip { padding: 0 6px; font-size: calc(12.5px * var(--ui-scale)); }
+  .topbar { gap: 8px; }
+}
+@media (max-width: 1099px) {
   .topbar-date { display: none; }
+  .sum-progress-track { width: 44px; }
 }
 
 .tv-scroll { padding: 18px 22px 28px; }
