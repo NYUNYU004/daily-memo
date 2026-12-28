@@ -8057,10 +8057,28 @@ body.today-mode .topbar .settings-popup { top: 10px; right: 0; }
   .today-view .tv-board .tv-w-title { font-size: 16.5px; }
 }
 @media (max-width: 1100px) and (min-width: 769px) {
-  .today-view .tv-summary { flex-wrap: wrap; }
-  .today-view .tv-sum-item { flex: 1 1 30%; border-left: 1px solid #2D343E; }
+  /* iPad 가로(1024)에서도 3단 유지: 요약 바는 한 줄 5칸, 오늘·예정·미정 3열 동등 높이 */
+  .today-view .tv-summary { flex-wrap: nowrap; }
+  .today-view .tv-sum-item { flex: 1 1 0; padding: 10px 8px; gap: 6px; border-left: 1px solid #2D343E; }
   .today-view .tv-sum-item:first-child { border-left: 0; }
-  .today-view .tv-sum-item:nth-child(4) { border-left: 0; }
+  .today-view .tv-sum-progress-cell { flex: 1.5 1 0; }
+  .today-view .tv-sum-ico { width: 24px; height: 24px; }
+  .today-view .tv-sum-ico svg { width: 15px; height: 15px; }
+  .today-view .tv-sum-label { font-size: 11.5px; }
+  .today-view .tv-sum-num { font-size: 18px; }
+  .tv-sum-sub { font-size: 10.5px; }
+  .today-view .tv-board { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .today-view .tv-board .tv-w-undated { grid-column: auto; }
+  .today-view .tv-board .tv-w-widget, .today-view .tv-board .tv-widget { padding-bottom: 6px; }
+  .today-view .tv-board .tv-w-head { padding: 12px 10px 6px; gap: 6px; }
+  .today-view .tv-board .tv-w-title { font-size: 15.5px; }
+  .today-view .tv-board .tv-w-body { padding: 2px 4px 4px; }
+  .today-view .tv-row { gap: 7px; padding: 2px 4px; min-height: 38px; }
+  .today-view .tv-row-title { font-size: 13.5px; }
+  .today-view .tv-row-date { font-size: 11px; }
+  .tv-up-datebox { width: 38px; }
+  .today-view .tv-up-group { gap: 8px; padding: 4px 2px 6px; }
+  .today-view .tv-today-progress { margin: 2px 10px 4px; }
   .tv-head-sub { display: none; }
   .tv-head { min-height: 44px; }
   .today-view .tv-settings-btn { font-size: 0; width: 36px; padding: 0; justify-content: center; }
