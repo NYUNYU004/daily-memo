@@ -145,6 +145,7 @@ try {
     settle();
     check('① 노드 이동 후 줌·팬 유지', S().canvas.view.zoom === zoomBefore.zoom && S().canvas.view.panX === zoomBefore.panX && S().canvas.view.panY === zoomBefore.panY, JSON.stringify(S().canvas.view));
     check('① 프로젝트↔하단 연결선 없음(shouldShowCanvasEdge)', document.querySelectorAll('#edge-layer .edge').length === 2, 'edges=' + document.querySelectorAll('#edge-layer .edge').length);
+    out.push('DIAG① toast=' + JSON.stringify(toasts.slice(-2)) + ' parents=' + JSON.stringify(S().edges.filter((e) => e.to === childA1.id).map((e) => [e.from === projA.id ? 'A' : e.from === projB.id ? 'B' : e.from, e.type])) + ' area=' + canvasAreaOfItem(S(), childA1.id, today) + ' due=' + S().items[childA1.id].dueAt + ' leftUndated=' + buildUnifiedLeftModel(S(), today).undated.map((i) => i.title).join(',') + ' projKids=' + buildUnifiedLeftModel(S(), today).projects.map((p) => p.item.title + ':' + p.children.map((c) => c.item.title).join('/')).join(' | '));
   }
 
   // ================= ② 프로젝트 소속 작업 → 독립 작업 (오늘 영역으로) =================
@@ -164,6 +165,7 @@ try {
     check('② 하단 오늘 열에 재배치(위치 변경됨)', n2.x !== nBefore.x || n2.y !== nBefore.y);
     check('② 줌 유지(자동 줌 변경 금지)', S().canvas.view.zoom === before.zoom, 'zoom=' + S().canvas.view.zoom);
     check('② 프로젝트↔하단 연결선 없음', !document.querySelector('#edge-layer .edge.parent_child[data-to="' + childA2.id + '"]'));
+    out.push('DIAG② toast=' + JSON.stringify(toasts.slice(-2)) + ' confirms=' + confirms.length + ' dropArea=' + JSON.stringify(canvasAreaOfItem(S(), childA2.id, today)) + ' due=' + S().items[childA2.id].dueAt + ' parents=' + JSON.stringify(S().edges.filter((e) => e.to === childA2.id).map((e) => e.type)));
   }
 
   // ================= ③ 미정 작업 → 프로젝트 재편입(하위 노드) =================
