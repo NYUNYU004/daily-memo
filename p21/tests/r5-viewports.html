@@ -162,13 +162,15 @@
           const lr = line ? line.getBoundingClientRect() : null;
           add(`${W}×${H} 소속 점선 표시(화면 좌표 안) · 1.25px 점선`, !!line && lr.width + lr.height > 4 && win.getComputedStyle(line).strokeWidth === '1.25px', line ? `${Math.round(lr.left)},${Math.round(lr.top)} → ${Math.round(lr.right)},${Math.round(lr.bottom)}` : 'none');
           collapseBtn.click();
-          await sleep(180);
-          const colRect = stEl.getBoundingClientRect();
-          const colPreview = stEl.querySelector('.sticky-preview');
-          add(`${W}×${H} 메모 접기: 미리보기+개수 표시 · 높이 축소 · 점선 유지`, stEl.classList.contains('is-collapsed') && colPreview && colPreview.textContent === '노드 간격 개선' && colRect.height < stRect.height && !!doc.querySelector('#sticky-link-layer .sticky-link'), JSON.stringify({ hOpen: Math.round(stRect.height), hCol: Math.round(colRect.height), count: stEl.querySelector('.sticky-item-count') && stEl.querySelector('.sticky-item-count').textContent }));
-          stEl.querySelector('[data-sticky-collapse]').click();
-          await sleep(180);
-          add(`${W}×${H} 메모 펼치기 복원`, !stEl.classList.contains('is-collapsed') && stEl.querySelectorAll('.sticky-item').length === 3);
+          await sleep(200);
+          const stCol = doc.querySelector(`#sticky-layer .sticky[data-sticky-id="${stickyId}"]`);
+          const colRect = stCol.getBoundingClientRect();
+          const colPreview = stCol.querySelector('.sticky-preview');
+          add(`${W}×${H} 메모 접기: 미리보기+개수 표시 · 높이 축소 · 점선 유지`, stCol.classList.contains('is-collapsed') && colPreview && colPreview.textContent === '노드 간격 개선' && colRect.height < stRect.height && !!doc.querySelector('#sticky-link-layer .sticky-link'), JSON.stringify({ hOpen: Math.round(stRect.height), hCol: Math.round(colRect.height), count: stCol.querySelector('.sticky-item-count') && stCol.querySelector('.sticky-item-count').textContent }));
+          stCol.querySelector('[data-sticky-collapse]').click();
+          await sleep(200);
+          const stEx = doc.querySelector(`#sticky-layer .sticky[data-sticky-id="${stickyId}"]`);
+          add(`${W}×${H} 메모 펼치기 복원`, !stEx.classList.contains('is-collapsed') && stEx.querySelectorAll('.sticky-item').length === 3 && Math.abs(stEx.getBoundingClientRect().height - stRect.height) < 2);
         }
         add('전체 실행 중 JS 오류 없음', errors.length === 0, errors.join(' | '));
         summaryEl.textContent = `완료 — 통과 ${passed} · 실패 ${failed}`;
