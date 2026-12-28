@@ -4402,6 +4402,17 @@ export function createStore(options) {
       return commit(
         (s) => {
           const st = blankSticky(partial, clock);
+          if (st.attachedNodeId) {
+            const n = s.canvas.nodes[st.attachedNodeId];
+            if (n) {
+              st.relX = st.x - n.x;
+              st.relY = st.y - n.y;
+            } else {
+              st.attachedNodeId = null;
+              st.relX = null;
+              st.relY = null;
+            }
+          }
           s.stickies[st.id] = st;
           return st;
         },

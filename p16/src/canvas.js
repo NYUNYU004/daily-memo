@@ -965,20 +965,22 @@ export function createCanvasController({ store, root, ui }) {
 
   /* ---- 5차 10절: 부모 노드 ↔ 부착 메모 짧은 점선(팔레트 연동 · 화살표/포트 없음 · 접어도 유지) ---- */
   function rectEdgePoints(a, b) {
-    // 두 사각형 사이 중점 연결선 — 각 사각형 변에서 가장 가까운 지점
+    // 두 사각형 중심을 잇는 직선이 각 사각형의 변과 만나는 지점(서로를 향하는 변)
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
     const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const dx = bc.x - ac.x;
     const dy = bc.y - ac.y;
     if (!dx && !dy) return null;
-    const clip = (c, r) => {
+    const clip = (c, r, vx, vy) => {
       const hw = r.w / 2, hh = r.h / 2;
-      const tx = dx === 0 ? Infinity : hw / Math.abs(dx);
-      const ty = dy === 0 ? Infinity : hh / Math.abs(dy);
+      const tx = vx === 0 ? Infinity : hw / Math.abs(vx);
+      const ty = vy === 0 ? Infinity : hh / Math.abs(vy);
       const t = Math.min(tx, ty);
-      return { x: c.x + dx * t, y: c.y + dy * t };
+      return { x: c.x + vx * t, y: c.y + vy * t };
     };
-    return { x1: clip(ac, a).x, y1: clip(ac, a).y, x2: clip(bc, b).x, y2: clip(bc, b).y };
+    const p1 = clip(ac, a, dx, dy);
+    const p2 = clip(bc, b, -dx, -dy);
+    return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
   }
 
   function renderStickyLinks() {
