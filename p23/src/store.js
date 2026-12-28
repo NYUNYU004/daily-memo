@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228j';
-import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements } from './workspace.js?v=r12-20261228j';
+import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228k';
+import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements } from './workspace.js?v=r12-20261228k';
 
 export { generateLocalQuestionCandidates };
 export const VERSION = 3;
@@ -3924,19 +3924,15 @@ export function createStore(options) {
           // r12: 프로젝트 배치와 자유 위젯 정리가 서로의 위치를 바꾸므로(위젯이 프로젝트 자리를 피하면
           // 프로젝트가 다시 위로 올라올 수 있다) 변화가 없을 때까지 최대 4회 수렴시킨다 → 첫 실행에도 결정적.
           const total = { moved: {}, skipped: [], widgets: {}, stickies: {}, areas: null };
+          // 자유 위젯의 현재 유효 좌표(패스마다 정리된 위치로 갱신해 다음 패스의 장애물로 쓴다)
+          const effWidgets = Array.isArray(lay.widgets) ? lay.widgets.map((w) => (w ? Object.assign({}, w) : w)) : null;
           for (let pass = 0; pass < 4; pass += 1) {
             const passLay = Object.assign({}, lay);
-            // 첫 실행에서 placed=false(기본 좌표)인 위젯은 lay.widgets 로 들어온다. 이후 패스부터는 현재 상태 좌표를 쓴다.
-            if (Array.isArray(lay.widgets)) {
-              const wsCur = normalizeWorkspace(s.canvas.workspace);
-              passLay.widgets = lay.widgets.map((w) => {
-                if (!w) return w;
-                const ww = wsCur.widgets[w.id];
-                return ww && !ww.docked ? Object.assign({}, w, { x: ww.x, y: ww.y }) : w;
-              });
+            if (effWidgets) {
+              passLay.widgets = effWidgets;
               if (Array.isArray(lay.extraObstacles)) {
                 const byId = {};
-                passLay.widgets.forEach((w) => { if (w) byId['ws:' + w.id] = w; });
+                effWidgets.forEach((w) => { if (w) byId['ws:' + w.id] = w; });
                 passLay.extraObstacles = lay.extraObstacles.map((r) => {
                   const w = r && byId[r.id];
                   return w ? Object.assign({}, r, { x: w.x, y: w.y }) : r;
@@ -4004,6 +4000,8 @@ export function createStore(options) {
                 ww.x = pos.x;
                 ww.y = pos.y;
                 s.canvas.workspace.placed = true;
+                const ew = effWidgets && effWidgets.find((w) => w && w.id === id);
+                if (ew) { ew.x = pos.x; ew.y = pos.y; }
                 total.widgets[id] = pos;
                 changed += 1;
               }

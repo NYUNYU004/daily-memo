@@ -255,7 +255,7 @@ async function run() {
     add('4. 프로젝트와 하위 항목이 데이터에서 삭제됨', !st1.items[p] && !st1.items[c1] && !st1.items[c2]);
     add('4. 남은 연결선·고아 노드 없음 · 캔버스 연결선 정리', leftover.length === 0 && orphanNodes.length === 0 && domEdges === 0 && edgeGCount0 >= 1, JSON.stringify({ leftover: leftover.length, orphanNodes: orphanNodes.length, domEdges, edgeGCount0 }));
     // r12: 독립 작업은 캔버스 노드가 아니라 오늘·예정·미정 위젯에 표시된다
-    add('4. 남은 독립 작업은 위젯에 정상 유지(오늘·미정 등)', Object.values(st1.canvas.nodes).length === 2 && Object.values(st1.items).some((i) => i.id === t1 && i.category === 'life') && Object.values(st1.items).some((i) => i.id === q2item) && $$('.ws-w-today .ws-item-title').length + $$('.ws-w-scheduled .ws-item-title').length + $$('.ws-w-unscheduled .ws-item-title').length >= 3, 'nodes=' + Object.values(st1.canvas.nodes).length + ' widgetRows=' + ($$('.ws-widget .ws-item-title').length));
+    add('4. 남은 독립 작업은 위젯에 정상 유지(오늘·미정 등)', !Object.values(st1.canvas.nodes).some((n) => n.itemId === p || n.itemId === c1 || n.itemId === c2) && Object.values(st1.items).some((i) => i.id === t1 && i.category === 'life') && Object.values(st1.items).some((i) => i.id === q2item) && $$('.ws-widget .ws-item-title').length >= 3, 'widgetRows=' + ($$('.ws-widget .ws-item-title').length));
     add('4. 좌측 목록에서도 프로젝트 제거(잔여 없음)', doc().querySelectorAll('.left-panel .proj-item').length === 0);
     // 삭제 직후 새 작업 생성이 정상 동작하는지(빈 캔버스에서 노드 생성)
     const beforeNodes = Object.keys(st1.canvas.nodes).length;

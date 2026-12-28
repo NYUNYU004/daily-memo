@@ -28,8 +28,8 @@ import {
   bentoTodayPatch,
   effectiveDueAt,
   keepVisibleByDoneFilter,
-} from './store.js?v=r12-20261228j';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder } from './bento.js?v=r12-20261228j';
+} from './store.js?v=r12-20261228k';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder } from './bento.js?v=r12-20261228k';
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
