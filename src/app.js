@@ -1903,13 +1903,13 @@ window.addEventListener('pointerup', () => {
   const pct = resizing.currentPct;
   resizing = null;
   if (pct != null) {
-    store.setSetting('leftWidthPct', pct);
     writeStoredLeftWidth(pct);
+    store.setSetting('leftWidthPct', pct);
   }
 });
 leftResizer.addEventListener('dblclick', () => {
-  store.setSetting('leftWidthPct', LEFT_WIDTH_DEFAULT);
   writeStoredLeftWidth(LEFT_WIDTH_DEFAULT);
+  store.setSetting('leftWidthPct', LEFT_WIDTH_DEFAULT);
   toast('좌우 너비를 기본값으로 되돌렸어요.');
 });
 

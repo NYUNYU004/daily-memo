@@ -74,6 +74,8 @@
         const api = win.__lifeOS;
         const store = api.store;
         const canvas = api.canvas;
+        win.__p5errs = [];
+        win.addEventListener('error', (ev) => { win.__p5errs.push(String((ev && ev.message) || (ev && ev.error) || 'err')); });
 
         const pe = (type, target, x, y, opts) => {
           const o = opts || {};
@@ -216,7 +218,8 @@
           const c1 = cards[1];
           const c1c = center(c1);
           const cardEl = doc.querySelector('#today-cards .bento-card');
-          pe('pointermove', cardEl, c1c.x - c1c.r.width * 0.3, c1c.y, { pointerId: 61, pointerType: 'mouse' });
+          const dropX61 = c1c.r.right - 24;
+          pe('pointermove', cardEl, dropX61, c1c.y, { pointerId: 61, pointerType: 'mouse' });
           await sleep(30);
           const dragging = doc.querySelector('.bento-card.is-dragging');
           const slot = doc.querySelector('.bento-slot');
@@ -224,7 +227,7 @@
           const m = tr.match(/matrix\(([^)]+)\)/);
           const bVal = m ? parseFloat(m[1].split(',')[1]) : null;
           add('C1 카드 본체(그립 아님) 누르고 드래그 → 기울기(-1.5deg)·점선 슬롯', !!dragging && !!slot && bVal !== null && Math.abs(bVal + 0.0262) < 0.01 && win.getComputedStyle(slot).borderTopStyle === 'dashed', `${tr} / b=${bVal}`);
-          pe('pointerup', cardEl, c1c.x - c1c.r.width * 0.3, c1c.y, { pointerId: 61, pointerType: 'mouse', buttons: 0 });
+          pe('pointerup', cardEl, dropX61, c1c.y, { pointerId: 61, pointerType: 'mouse', buttons: 0 });
           await sleep(320);
           const order1 = [...doc.querySelectorAll('#today-cards .bento-card')].map((c) => c.dataset.bento).join(',');
           add('C2 놓으면 위치 스왑 + pplan:bento-order 저장', order1 !== order0 && !!win.localStorage.getItem('pplan:bento-order'), `${order0} → ${order1}`);
@@ -430,7 +433,7 @@
           skip.checked = true;
           doc.querySelector('#confirm-ok').click();
           await sleep(80);
-          add('I4 체크 후 삭제 → 즉시 삭제 + localStorage 플래그 저장', win.localStorage.getItem('pplan:skip-delete-confirm') === '1' && modal.hidden && Object.keys(store.getState().items).length === 5);
+          add('I4 체크 후 삭제 → 즉시 삭제 + localStorage 플래그 저장', win.localStorage.getItem('pplan:skip-delete-confirm') === '1' && modal.hidden && Object.keys(store.getState().items).length === 5, `flag=${win.localStorage.getItem('pplan:skip-delete-confirm')} hidden=${modal.hidden} items=${Object.keys(store.getState().items).length} checked=${skip.checked} errs=${JSON.stringify(win.__p5errs)}`);
 
           // 다음 삭제는 확인 모달 없이 바로
           node = doc.querySelector('#node-layer .node');
