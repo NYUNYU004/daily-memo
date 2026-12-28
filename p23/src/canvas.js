@@ -38,7 +38,7 @@ import {
   addDaysStr,
   buildUnifiedLeftModel,
   keepVisibleByDoneFilter,
-} from './store.js?v=r12-20261228c';
+} from './store.js?v=r12-20261228d';
 import {
   WS_WIDGET_KEYS,
   WS_WIDGET_TITLE,
@@ -49,8 +49,8 @@ import {
   computeResizeSnap,
   dockInsertIndex,
   defaultWidgetCoords,
-} from './workspace.js?v=r12-20261228c';
-import { parseExternalTextLines } from './nlp.js?v=r12-20261228c';
+} from './workspace.js?v=r12-20261228d';
+import { parseExternalTextLines } from './nlp.js?v=r12-20261228d';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
