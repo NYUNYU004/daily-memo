@@ -1,0 +1,3764 @@
+/*
+ * PPLAN (피플랜) — app wiring
+ *  (Life OS v3.0 프로토타입의 리스트+캔버스 구조를 계승)
+ *  상단바(자연어 입력·검색·AI 알림센터·설정) + 좌측 요약 스트립/고정 리스트 + 우측 무한 캔버스 + 모바일 390px 뷰
+ *  + 항목 속성 인라인 편집 패널(리스트 행·캔버스 노드·모바일 공용)
+ */
+
+import {
+  createStore,
+  pcExecutionModel,
+  pcFilterItems,
+  computeBranchNodePosition,
+  createIndexedDbAdapter,
+  seedInitialState,
+  seedPresetState,
+  getChildrenIds,
+  getParentIds,
+  getProgress,
+  findOpenNodePosition,
+  addDaysStr,
+  filterItemsByRange,
+  filterItemsBySummary,
+  getSummaryCounts,
+  SUMMARY_LABEL,
+  LEFT_LIST_BLOCKS,
+  leftDateBadge,
+  buildLeftListModel,
+  CATEGORY_LABEL,
+  STATUS_LABEL,
+  EDGE_TYPES,
+  exportStateToJson,
+  parseImportedJson,
+  migrateLegacyDemoSeed,
+  buildBentoModel,
+  bentoPostponePatch,
+  bentoTodayPatch,
+  bentoQuestionPrimary,
+  BENTO_CARD_LABEL,
+  shortMonthDay,
+  effectiveDueAt,
+  sortByLeftOrder,
+  buildNotificationModel,
+  NOTIF_STATUS_LABEL,
+  notificationChoices,
+  diffDays,
+  normalizeUiFontScale,
+  normalizeCanvasFilter,
+  normalizeTodayLayout,
+  DEFAULT_CANVAS_FILTER,
+  UI_FONT_SCALES,
+} from './store.js';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js';
+import {
+  createSyncController,
+  createSupabaseBackend,
+  loadSupabaseUmd,
+  extractSyncCode,
+  generateSyncCode,
+  buildSyncLink,
+} from './sync.js';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js';
+import { createMobileView } from './mobile.js';
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) =>
+  String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const adapter = createIndexedDbAdapter();
+const store = createStore({ adapter, now: () => new Date() });
+
+/* ----------------------------------------------------------------------------
+   P1 실시간 동기화 컨트롤러 (선택형 — 동기화 코드가 있을 때만 연결, 없으면 no-op)
+   -------------------------------------------------------------------------- */
+
+function getSyncClientId() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      let v = sessionStorage.getItem('pplan-sync-client');
+      if (!v) {
+        v = 'c_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        sessionStorage.setItem('pplan-sync-client', v);
+      }
+      return v;
+    }
+  } catch (e) {
+    /* sessionStorage 불가 시 */
+  }
+  return 'c_local_' + Math.floor(Math.random() * 1e9).toString(36);
+}
+
+const sync = createSyncController({
+  store,
+  backend: createSupabaseBackend(),
+  clientId: getSyncClientId(),
+  onChange: () => {
+    renderSync();
+  },
+});
+
+/* ----------------------------------------------------------------------------
+   UI helpers: toast / confirm
+   -------------------------------------------------------------------------- */
+
+const toastContainer = $('#toast-container');
+const TOAST_MS_DEFAULT = 1800;
+let toastTimer = null;
+
+function toast(message, type, opts) {
+  const o = opts || {};
+  // P5: 토스트는 최신 1개만 교체 표시(여러 개가 쌓여 하단을 가리지 않음) · 기본 표시 시간 단축(~1.8초)
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  toastContainer.innerHTML = '';
+  const el = document.createElement('div');
+  el.className = 'toast' + (type ? ' ' + type : '');
+  el.innerHTML = `<span class="toast-msg">${esc(message)}</span>`;
+  if (o.actionLabel && typeof o.onAction === 'function') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-action';
+    b.textContent = o.actionLabel;
+    b.addEventListener('click', () => {
+      o.onAction();
+      el.remove();
+    });
+    el.appendChild(b);
+  }
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'toast-close';
+  x.textContent = '✕';
+  x.setAttribute('aria-label', '알림 닫기');
+  x.addEventListener('click', () => el.remove());
+  el.appendChild(x);
+  toastContainer.appendChild(el);
+  const ms = o.duration || (o.actionLabel ? TOAST_MS_DEFAULT : 2000);
+  toastTimer = setTimeout(() => {
+    if (el.parentElement === toastContainer) el.remove();
+    if (toastContainer.children.length === 0) toastTimer = null;
+  }, ms);
+  return el;
+}
+
+let confirmState = null;
+const confirmModal = $('#confirm-modal');
+const confirmTitle = $('#confirm-title');
+const confirmMessage = $('#confirm-message');
+const confirmExtra = $('#confirm-extra');
+const confirmOk = $('#confirm-ok');
+const confirmCancel = $('#confirm-cancel');
+
+function openConfirm(opts) {
+  confirmState = opts;
+  confirmTitle.textContent = opts.title || '확인';
+  confirmMessage.textContent = opts.message || '';
+  confirmExtra.innerHTML = opts.extraHtml || '';
+  confirmOk.textContent = opts.confirmLabel || '확인';
+  confirmCancel.textContent = opts.cancelLabel || '취소';
+  confirmOk.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
+  confirmOk.disabled = !!opts.okDisabled;
+  confirmModal.hidden = false;
+  if (opts.onMount) opts.onMount(confirmExtra, confirmOk);
+  confirmOk.focus();
+}
+function closeConfirm() {
+  confirmModal.hidden = true;
+  confirmState = null;
+}
+function takeConfirm() {
+  const s = confirmState;
+  confirmState = null;
+  confirmModal.hidden = true;
+  return s;
+}
+confirmCancel.addEventListener('click', () => {
+  const s = takeConfirm();
+  if (s && s.onCancel) s.onCancel();
+});
+confirmOk.addEventListener('click', () => {
+  if (!confirmState || confirmOk.disabled) return;
+  const s = takeConfirm();
+  if (s.onConfirm) s.onConfirm();
+});
+confirmModal.addEventListener('click', (e) => {
+  if (e.target === confirmModal) {
+    const s = takeConfirm();
+    if (s && s.onCancel) s.onCancel();
+  }
+});
+
+/* ----------------------------------------------------------------------------
+   Canvas / mobile controllers
+   -------------------------------------------------------------------------- */
+
+function selectActiveProject(id) {
+  const st=store.getState(); let cur=id; const seen=new Set();
+  while(cur && !seen.has(cur)){ seen.add(cur); const p=getParentIds(st,cur)[0]; if(!p)break; cur=p; }
+  const root=st.items[cur];
+  const result=root&&getChildrenIds(st,root.id).length ? root.id : null;
+  if(st.settings.pcActiveProject!==result) store.setSetting('pcActiveProject',result);
+}
+function requestToggle(id) {
+  // P5: 완료 확인 모달 없이 즉시 완료(하위 작업 포함) — 실수했을 땐 Undo 토스트/Ctrl+Z 로 되돌린다.
+  const st = store.getState(), item = st.items[id];
+  if (!item || item.type === 'note') return;
+  store.toggleDone(id);
+}
+const uiBridge = {
+  toast,
+  confirm: openConfirm,
+  openInlineEditor: (itemId, source, nodeId) => openInlineEditor(itemId, source, nodeId),
+  toggleDone: requestToggle,
+  selectItem: selectActiveProject,
+  onSelectItem: (itemId) => {
+    if (listState && listState.selectedItemId !== itemId) {
+      listState.selectedItemId = itemId || null;
+      if (typeof renderLeft === 'function' && leftScroll) renderLeft();
+    }
+  },
+};
+
+const canvas = createCanvasController({ store, root: $('#canvas-area'), ui: uiBridge });
+
+const mobile = createMobileView({
+  store,
+  root: $('#mobile-view'),
+  ui: {
+    toast,
+    submitNlp: (text) => handleNlpText(text),
+    openSearch: () => openSearch(''),
+    openInlineEditor: (itemId) => openInlineEditor(itemId, 'mobile'),
+    getSyncStatus: () => sync.getStatus(),
+    openSyncPopup: () => openSyncPopup(),
+    openQuestionPopup: () => {
+      ensureMobileMode();
+      openQuestionPopup();
+    },
+    openDesktop: () => {
+      store.setSetting('mobilePreview', false);
+      toast('PC 보기로 전환했습니다.');
+    },
+    // P4 모바일 홈 벤토 — 하단 탭(오늘/목록/캔버스) 전환과 프로젝트 이동
+    onMobileTab: (tab) => setMobileTab(tab),
+    openCanvasItem: (itemId) => openMobileCanvasItem(itemId),
+    quickAdd: (card, text) => quickAddFromCard(card, text),
+  },
+});
+
+function setMobileTab(tab) {
+  const t = tab === 'canvas' ? 'canvas' : tab === 'list' ? 'list' : 'today';
+  const isMobile = document.body.classList.contains('mobile-mode');
+  const on = t === 'canvas' && isMobile;
+  document.body.classList.toggle('m-canvas', on);
+  if (isMobile) {
+    applyLayout();
+    if (on) {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => canvas.render());
+      else canvas.render();
+    }
+  }
+}
+
+function openMobileCanvasItem(itemId) {
+  setMobileTab('canvas');
+  const st = store.getState();
+  const node = Object.values(st.canvas.nodes).find((n) => n.itemId === itemId);
+  const go = () => {
+    if (node) {
+      canvas.selectAndFocusNode(node.id);
+      canvas.render();
+    } else {
+      placeItemOnCanvas(itemId);
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+  else go();
+}
+
+/* ----------------------------------------------------------------------------
+   Topbar: NLP input
+   -------------------------------------------------------------------------- */
+
+const nlpForm = $('#nlp-form');
+const nlpInput = $('#nlp-input');
+
+function handleNlpText(text) {
+  const t = String(text || '').trim();
+  if (!t) return;
+  const pastBefore = store.historyLabels().past.length;
+  const res = applyParsedInput(store, t, new Date());
+  const pastAfter = store.historyLabels().past.length;
+  const didMutate = pastAfter > pastBefore;
+  nlpInput.value = '';
+  if (res.pendingConfirm.length) {
+    toast(`확인 필요: ${res.summary || '입력을 확인해 주세요'}`, 'warn');
+    pendingQueue = res.pendingConfirm.slice();
+    showNextPending();
+  } else if (res.summary) {
+    toast(res.summary, res.actions.every((a) => a.ok) ? 'success' : 'warn', {
+      actionLabel: didMutate && store.canUndo() ? '실행 취소' : null,
+      onAction: () => {
+        store.undo();
+        toast('방금 입력을 되돌렸어요.');
+      },
+    });
+  } else {
+    toast('입력을 이해하지 못했어요. 예시는 입력창 옆 ? 버튼에서 볼 수 있어요.', 'warn');
+  }
+}
+
+nlpForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleNlpText(nlpInput.value);
+});
+
+/* pending confirm queue ----------------------------------------------------- */
+
+let pendingQueue = [];
+
+function showNextPending() {
+  if (!pendingQueue.length) return;
+  const p = pendingQueue[0];
+  const intent = p.intent;
+  let selectedId = p.candidates && p.candidates.length ? p.candidates[0].id : null;
+
+  const candHtml = (list) =>
+    `<div class="confirm-candidates">` +
+    list
+      .map(
+        (c, i) =>
+          `<button type="button" class="confirm-candidate${i === 0 ? ' active' : ''}" data-cand="${c.id}">${esc(c.title)}<span class="cc-meta">${esc(
+            STATUS_LABEL[c.status] || c.status
+          )}</span></button>`
+      )
+      .join('') +
+    `</div>`;
+
+  if (p.type === 'add') {
+    openConfirm({
+      title: intent.confirmReason === 'duplicate' ? '이미 비슷한 항목이 있어요' : '이 항목을 추가할까요?',
+      message:
+        `‘${intent.title}’` +
+        (intent.dueAt ? ` (마감 ${intent.dueAt})` : intent.scheduledAt ? ` (마감 ${intent.scheduledAt})` : '') +
+        `\n` +
+        (intent.confirmReason === 'duplicate'
+          ? `비슷한 기존 항목: ${intent.similar.map((x) => `‘${x.title}’`).join(', ')}\n중복일 수 있어 자동으로 저장하지 않았습니다.`
+          : '제목이 너무 짧거나 모호해 자동으로 저장하지 않았습니다.'),
+      confirmLabel: '추가',
+      onConfirm: () => {
+        const r = confirmPending(store, p, { accept: true });
+        pendingQueue.shift();
+        toast(r.ok ? `‘${r.item.title}’ 추가됨` : '추가하지 못했어요', r.ok ? 'success' : 'warn', {
+          actionLabel: r.ok ? '실행 취소' : null,
+          onAction: () => store.undo(),
+        });
+        showNextPending();
+      },
+      onCancel: () => {
+        pendingQueue.shift();
+        toast('추가를 취소했어요.');
+        showNextPending();
+      },
+    });
+    return;
+  }
+
+  const isDelete = p.type === 'delete';
+  openConfirm({
+    title: isDelete ? '삭제할까요?' : p.type === 'complete' ? '어떤 항목을 완료할까요?' : '어떤 항목의 일정을 바꿀까요?',
+    message: isDelete
+      ? `‘${intent.target}’에 해당하는 항목을 데이터에서 삭제합니다. 연결선·캔버스 노드도 함께 사라지며, 목록에서도 없어집니다.`
+      : p.type === 'reschedule'
+      ? `‘${intent.target}’ → ${intent.field === 'remindAt' ? '알림 시점' : '마감일'} ${intent.scheduledAt} (${intent.field === 'remindAt' ? '알림 시점만 변경' : '마감일 변경'})`
+      : `‘${intent.target}’에 해당하는 항목이 여러 개예요.`,
+    extraHtml: candHtml(p.candidates || []),
+    confirmLabel: isDelete ? '삭제' : '적용',
+    danger: isDelete,
+    onMount: (extraEl) => {
+      extraEl.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-cand]');
+        if (!b) return;
+        extraEl.querySelectorAll('.confirm-candidate').forEach((x) => x.classList.toggle('active', x === b));
+        selectedId = b.dataset.cand;
+      });
+    },
+    onConfirm: () => {
+      const r = confirmPending(store, p, { accept: true, itemId: selectedId });
+      pendingQueue.shift();
+      toast(r.ok ? (isDelete ? '삭제했어요 (Ctrl+Z 로 되돌릴 수 있음)' : '반영했어요') : '반영하지 못했어요', r.ok ? 'success' : 'warn');
+      showNextPending();
+    },
+    onCancel: () => {
+      pendingQueue.shift();
+      showNextPending();
+    },
+  });
+}
+
+/* NLP help modal ------------------------------------------------------------ */
+
+const nlpHelpModal = $('#nlp-help-modal');
+$('#nlp-help-btn').addEventListener('click', () => {
+  const wrap = $('#nlp-examples');
+  wrap.innerHTML = NLP_EXAMPLES.map((ex) => `<button type="button" class="nlp-example" data-nlp-example="${esc(ex)}">${esc(ex)}</button>`).join('');
+  nlpHelpModal.hidden = false;
+});
+nlpHelpModal.addEventListener('click', (e) => {
+  if (e.target === nlpHelpModal) nlpHelpModal.hidden = true;
+  const ex = e.target.closest('[data-nlp-example]');
+  if (ex) {
+    nlpHelpModal.hidden = true;
+    nlpInput.value = ex.dataset.nlpExample;
+    nlpInput.focus();
+    toast('예시를 입력창에 넣었어요. Enter 로 실행하세요.');
+  }
+  const close = e.target.closest('[data-close-modal]');
+  if (close) nlpHelpModal.hidden = true;
+});
+
+/* ----------------------------------------------------------------------------
+   Search overlay
+   -------------------------------------------------------------------------- */
+
+const searchOverlay = $('#search-overlay');
+const searchInput = $('#search-input');
+const searchResults = $('#search-results');
+
+function openSearch(prefill) {
+  searchOverlay.hidden = false;
+  searchInput.value = prefill || '';
+  renderSearchResults(searchInput.value);
+  setTimeout(() => searchInput.focus(), 20);
+}
+function closeSearch() {
+  searchOverlay.hidden = true;
+}
+function renderSearchResults(q) {
+  const query = String(q || '').trim();
+  if (!query) {
+    const st = store.getState();
+    const recent = (st.rawCaptures || []).slice(0, 5);
+    searchResults.innerHTML =
+      `<div class="sr-hint">제목·메모·질문을 한 번에 검색합니다. ↑↓ 없이도 클릭/Enter 로 이동할 수 있어요.</div>` +
+      (recent.length
+        ? `<div class="sr-group-title">최근 자연어 입력(원문 보존)</div>` +
+          recent.map((r, i) => `<div class="sr-item" data-sr-raw="${i}"><span class="sr-icon">✦</span><span class="sr-title">${esc(r.text)}</span></div>`).join('')
+        : '');
+    return;
+  }
+  const res = store.search(query);
+  const tasks = res.items.filter((i) => i.type !== 'note');
+  const notes = res.items.filter((i) => i.type === 'note');
+  const qs = res.questions;
+  let html = '';
+  if (!tasks.length && !notes.length && !qs.length) {
+    html = `<div class="sr-empty">‘${esc(query)}’ 검색 결과가 없어요.<br/>Enter 를 누르면 이 문장을 자연어 입력으로 처리해 볼 수 있어요.</div>`;
+  } else {
+    if (tasks.length)
+      html += `<div class="sr-group-title">할 일 · 일정 (${tasks.length})</div>` + tasks.map(srItemHtml).join('');
+    if (notes.length) html += `<div class="sr-group-title">메모 (${notes.length})</div>` + notes.map(srItemHtml).join('');
+    if (qs.length)
+      html +=
+        `<div class="sr-group-title">알림 (${qs.length})</div>` +
+        qs
+          .map(
+            (qq) =>
+              `<div class="sr-item" data-sr-q="${qq.id}"><span class="sr-icon">✦</span><span class="sr-title">${esc(qq.text)}</span><span class="sr-meta">${esc(
+                qStatusLabel(qq)
+              )}</span></div>`
+          )
+          .join('');
+  }
+  searchResults.innerHTML = html;
+}
+function srItemHtml(it) {
+  const due = effectiveDueAt(it);
+  const meta = [CATEGORY_LABEL[it.category], STATUS_LABEL[it.status], due ? `마감 ${due}` : '']
+    .filter(Boolean)
+    .join(' · ');
+  const icon = it.type === 'note' ? '✎' : it.status === 'done' ? '✓' : '○';
+  return `<div class="sr-item" data-sr-item="${it.id}"><span class="sr-icon">${icon}</span><span class="sr-title">${esc(it.title)}</span><span class="sr-meta">${esc(meta)}</span></div>`;
+}
+searchOverlay.addEventListener('click', (e) => {
+  if (e.target === searchOverlay) closeSearch();
+  if (e.target.closest('#search-close')) closeSearch();
+  const raw = e.target.closest('[data-sr-raw]');
+  if (raw) {
+    const r = (store.getState().rawCaptures || [])[Number(raw.dataset.srRaw)];
+    if (r) {
+      closeSearch();
+      nlpInput.value = r.text;
+      nlpInput.focus();
+    }
+    return;
+  }
+  const qItem = e.target.closest('[data-sr-q]');
+  if (qItem) {
+    closeSearch();
+    questionTab = 'box';
+    openQuestionPopup();
+    return;
+  }
+  const item = e.target.closest('[data-sr-item]');
+  if (item) {
+    focusItemOnItem(item.dataset.srItem);
+    closeSearch();
+  }
+});
+searchInput.addEventListener('input', () => renderSearchResults(searchInput.value));
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeSearch();
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const first = searchResults.querySelector('[data-sr-item]');
+    if (first) {
+      focusItemOnItem(first.dataset.srItem);
+      closeSearch();
+    } else {
+      const q = searchInput.value.trim();
+      if (q) {
+        closeSearch();
+        nlpInput.value = q;
+        handleNlpText(q);
+      }
+    }
+  }
+});
+
+function focusItemOnItem(itemId) {
+  const st = store.getState();
+  if (!st.items[itemId]) return;
+  if (document.body.classList.contains('mobile-mode')) {
+    toast(`‘${st.items[itemId].title}’ — 모바일 뷰에서는 카드에서 확인하세요.`);
+    closeSearch();
+    return;
+  }
+  listState.selectedItemId = itemId;
+  listState.renamingId = null;
+  renderLeft();
+  const row = $(`#left-scroll .row[data-item-id="${itemId}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest' });
+  // 15절 공통 Focus Navigation — 오늘 보기·검색·사이드바·알림 모두 같은 동작
+  if (document.body.classList.contains('today-mode')) store.setSetting('pcView', 'canvas');
+  const go = () => {
+    const node = Object.values(store.getState().canvas.nodes).find((n) => n.itemId === itemId);
+    if (node) canvas.focusItem(itemId);
+    else {
+      placeItemOnCanvas(itemId);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => canvas.focusItem(itemId));
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+  else go();
+}
+
+$('#search-open').addEventListener('click', () => openSearch(''));
+
+/* ----------------------------------------------------------------------------
+   Left list rendering
+   -------------------------------------------------------------------------- */
+
+const leftPanel = $('#left-panel');
+const leftScroll = $('#left-scroll');
+const leftResizer = $('#left-resizer');
+const leftExpandBtn = $('#left-expand-btn');
+const leftCollapseBtn = $('#left-collapse-btn');
+const workspaceEl = document.querySelector('.workspace');
+
+const listState = {
+  collapsedSections: new Set(),
+  collapsedParents: new Set(),
+  renamingId: null,
+  selectedItemId: null,
+};
+let rowTitleClickTimer = null;
+let sidebarQuickAdd = null; // { target: 'pc-today' | 'pc-upcoming' | 'pc-undated' | 'tasks' | 'projects' | 'notes' | 'project:<id>' }
+const SEC_QUICK_PLACEHOLDER = {
+  'pc-overdue': '밀린 할 일 추가 후 Enter',
+  'pc-today': '오늘 할 일 추가 후 Enter',
+  'pc-upcoming': '다가오는 할 일 추가 후 Enter (날짜 없으면 내일)',
+  'pc-undated': '미분류 할 일 추가 후 Enter',
+  tasks: '할 일 추가 후 Enter',
+  projects: '새 프로젝트 이름 입력 후 Enter',
+  notes: '메모 · 장보기 추가 후 Enter',
+};
+function secAddBtnHtml(target, label) {
+  return `<button type="button" class="sec-add-btn" data-sec-add="${esc(target)}" title="${esc(label)} 추가" aria-label="${esc(label)} 추가">＋</button>`;
+}
+function secQuickFormHtml(target) {
+  if (!sidebarQuickAdd || sidebarQuickAdd.target !== target) return '';
+  const targetLabel = target.indexOf('project:') === 0 ? '하위 작업' : target;
+  const ph = target.indexOf('project:') === 0 ? '하위 작업 추가 후 Enter' : (SEC_QUICK_PLACEHOLDER[target] || '추가할 내용 입력 후 Enter');
+  return `<form class="sec-quick-form" data-sec-quick-form="${esc(target)}" autocomplete="off">
+    <input type="text" class="sec-quick-input" data-sec-quick-input="${esc(target)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" />
+    <button type="submit" class="sec-quick-submit" title="추가 (Enter)">추가</button>
+    <button type="button" class="sec-quick-cancel" data-sec-quick-cancel="1" title="취소 (Esc)" aria-label="취소">✕</button>
+  </form>`;
+}
+function startRowRename(itemId) {
+  const st = store.getState();
+  if (!st.items[itemId]) return;
+  if (rowTitleClickTimer) { clearTimeout(rowTitleClickTimer); rowTitleClickTimer = null; }
+  sidebarQuickAdd = null;
+  listState.renamingId = itemId;
+  listState.selectedItemId = itemId;
+  renderLeft();
+  const inp = leftScroll.querySelector(`[data-rename-input="${itemId}"]`);
+  if (inp) {
+    inp.focus();
+    inp.select();
+  }
+}
+function canvasOpenWorldStart() {
+  const v = store.getState().canvas.view;
+  const vp = $('#canvas-viewport').getBoundingClientRect();
+  return {
+    x: Math.round((vp.width / 2 - v.panX) / v.zoom - 166),
+    y: Math.round((vp.height / 2 - v.panY) / v.zoom - 60),
+  };
+}
+function sidebarPlaceNewNode(itemId) {
+  const s2 = store.getState();
+  if (Object.values(s2.canvas.nodes).some((n) => n.itemId === itemId)) return;
+  const p0 = canvasOpenWorldStart();
+  const pos = findOpenNodePosition(s2, p0.x, p0.y);
+  store.placeOnCanvas(itemId, pos.x, pos.y, { label: '빠른 추가' });
+}
+function sidebarQuickAddSubmit(target, rawValue) {
+  const raw = String(rawValue == null ? '' : rawValue).replace(/\r\n?/g, '\n').trim();
+  if (!raw) return { ok: false };
+  const st0 = store.getState();
+  const today = store.today();
+  const tomorrow = addDaysStr(today, 1);
+  const created = [];
+  let projectId = null;
+  let kind = target;
+  if (String(target).indexOf('project:') === 0) {
+    kind = 'project-child';
+    projectId = String(target).slice(8);
+  }
+  store.beginBatch('빠른 추가');
+  try {
+    if (kind === 'project-child') {
+      if (!st0.items[projectId]) return { ok: false, created };
+      const parentNode = Object.values(st0.canvas.nodes).find((n) => n.itemId === projectId);
+      for (const line of raw.split('\n').map((x) => x.trim()).filter(Boolean)) {
+        const r = store.addSubtask(projectId, line);
+        if (!r || !r.ok || !r.item) continue;
+        const s2 = store.getState();
+        const pos = parentNode ? computeBranchNodePosition(s2, parentNode.id) : findOpenNodePosition(s2, canvasOpenWorldStart().x, canvasOpenWorldStart().y);
+        if (pos) store.placeOnCanvas(r.item.id, pos.x, pos.y, { label: '하위 작업 추가' });
+        created.push(r.item);
+      }
+      return { ok: created.length > 0, created };
+    }
+    if (kind === 'projects') {
+      const it = store.addItem({ title: raw, type: 'task', category: 'project', source: 'manual' }, { label: '프로젝트 추가' });
+      sidebarPlaceNewNode(it.id);
+      created.push(it);
+      return { ok: true, created };
+    }
+    if (kind === 'notes') {
+      const it = store.addItem({ title: raw, type: 'note', category: 'shopping', source: 'manual' }, { label: '메모 추가' });
+      sidebarPlaceNewNode(it.id);
+      created.push(it);
+      return { ok: true, created };
+    }
+    if (kind === 'tasks') kind = 'undated';
+    const lines = parseExternalTextLines(raw, { today });
+    for (const line of lines) {
+      const title = String(line.title || '').trim();
+      if (!title) continue;
+      let dueAt = null;
+      if (kind === 'pc-today') dueAt = line.dueAt || today;
+      else if (kind === 'pc-upcoming') dueAt = line.dueAt || tomorrow;
+      else dueAt = null;
+      const cat = line.category && CATEGORY_LABEL[line.category] ? line.category : 'life';
+      const it = store.addItem(
+        { title, type: 'task', category: cat, dueAt, scheduledAt: null, source: 'manual' },
+        { label: '빠른 추가' }
+      );
+      if (it) {
+        sidebarPlaceNewNode(it.id);
+        created.push(it);
+      }
+    }
+    return { ok: created.length > 0, created };
+  } finally {
+    store.endBatch();
+  }
+}
+function focusSidebarQuickInput() {
+  if (!sidebarQuickAdd || !leftScroll || !leftScroll.querySelector) return;
+  const qi = leftScroll.querySelector(`[data-sec-quick-input="${sidebarQuickAdd.target}"]`);
+  if (qi && qi.focus) qi.focus();
+}
+/** renderLeft 로 목록이 다시 그려진 직후에도 인라인 입력칸(제목 수정·섹션 ＋) 포커스를 유지 */
+function restoreLeftInputFocus() {
+  if (!leftScroll || typeof leftScroll.querySelector !== 'function') return;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (listState.renamingId) {
+    const inp = leftScroll.querySelector(`[data-rename-input="${listState.renamingId}"]`);
+    if (inp && typeof inp.focus === 'function' && active !== inp) {
+      inp.focus();
+      if (inp.setSelectionRange) {
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (err) { /* 무시 */ }
+      }
+    }
+    return;
+  }
+  if (sidebarQuickAdd) {
+    const qi = leftScroll.querySelector(`[data-sec-quick-input="${sidebarQuickAdd.target}"]`);
+    if (qi && typeof qi.focus === 'function' && active !== qi) qi.focus();
+  }
+}
+function submitSidebarQuickForm(form) {
+  if (!form) return;
+  const target = form.dataset.secQuickForm || (sidebarQuickAdd && sidebarQuickAdd.target);
+  const inp = form.querySelector('[data-sec-quick-input]');
+  const val = inp ? inp.value : '';
+  const res = sidebarQuickAddSubmit(target, val);
+  sidebarQuickAdd = null;
+  renderLeft();
+  if (res && res.ok && res.created && res.created.length) {
+    const names = res.created.map((it) => `‘${it.title}’`).join(', ');
+    toast(`${names} 추가했어요.`, 'success', {
+      actionLabel: '되돌리기',
+      onAction: () => {
+        store.undo();
+        toast('방금 추가를 되돌렸어요.');
+      },
+    });
+  }
+}
+
+function rowHtml(item, opts) {
+  const o = opts || {};
+  const st = store.getState();
+  const today = store.today();
+  const kids = getChildrenIds(st, item.id);
+  const isParent = kids.length > 0;
+  const isNote = item.type === 'note';
+  const isEvent = item.type === 'event';
+  const done = item.status === 'done';
+  const collapsed = isParent && (listState.collapsedParents.has(item.id) || !!(st.settings.leftCollapsedProjects || {})[item.id]);
+  const progress = isParent ? getProgress(st, item.id) : null;
+  const di = leftDateBadge(item, today);
+  const depthCls = o.depth === 1 ? ' row-sub' : o.depth === 2 ? ' row-sub2' : '';
+  const cls = ['row', depthCls, done ? 'is-done' : '', item.status === 'optional' ? 'is-optional' : item.status === 'archived' ? 'is-archived' : '', listState.selectedItemId === item.id ? 'selected' : '']
+    .filter(Boolean)
+    .join(' ');
+
+  let caret;
+  if (isParent) {
+    caret = `<button type="button" class="row-caret" data-row-caret="${item.id}" title="${collapsed ? '펼치기' : '접기'}" aria-label="하위 작업 ${collapsed ? '펼치기' : '접기'}">${collapsed ? '▸' : '▾'}</button>`;
+  } else {
+    caret = `<span class="row-caret-spacer"></span>`;
+  }
+
+  let check;
+  if (isNote) check = `<span class="row-check" style="visibility:hidden" aria-hidden="true"></span>`;
+  // P5: 일정(event)도 할 일과 같은 동그라미 완료 체크 버튼으로 통일 — 클릭해 완료/해제할 수 있다.
+  else check = `<button type="button" class="row-check${done ? ' on' : ''}" data-row-check="${item.id}" aria-label="${done ? '완료 취소' : '완료 처리'}" title="${done ? '완료 취소' : (isEvent ? '일정 완료 처리' : '완료 처리')}">${done ? '✓' : ''}</button>`;
+
+  let title;
+  if (listState.renamingId === item.id) {
+    title = `<input class="row-rename-input" data-rename-input="${item.id}" type="text" value="${esc(item.title)}" aria-label="제목 수정" />`;
+  } else {
+    title = `<span class="row-title" data-row-title="${item.id}" title="${esc(item.title)}${o.parentTitle ? ' — ' + esc(o.parentTitle) : ''}">${esc(item.title)}</span>`;
+  }
+
+  const progressPill = progress && !o.hideProgress ? `<span class="row-progress" title="말단 작업 기준 진행률 ${progress.pct == null ? '집계 제외' : progress.pct + '%'}">${progress.total ? `${progress.done}/${progress.total}` : '제외'}</span>` : '';
+  const star = `<button type="button" class="row-star${item.important ? ' on' : ''}" data-row-star="${item.id}" title="중요 ${item.important ? '해제' : '표시'}" aria-label="중요 표시">★</button>`;
+  const date = di ? `<span class="row-date ${di.cls}" title="${esc(di.title)}">${esc(di.text)}</span>` : '';
+  const editBtn = `<button type="button" class="row-edit" data-row-edit="${item.id}" title="제목 수정" aria-label="제목 수정">✎</button>`;
+  const openBtn = `<button type="button" class="row-canvas-btn" data-row-open="${item.id}" title="캔버스에 노드로 올리기">⤢</button>`;
+
+  return `<div class="${cls}" data-item-id="${item.id}" data-status="${item.status}" draggable="false" role="listitem">${caret}${check}${title}${progressPill}${o.parentTitle ? `<span class="row-tag">${esc(o.parentTitle)}</span>` : ''}${star}${date}${editBtn}${openBtn}${o.extraBtn || ''}</div>`;
+}
+
+/**
+ * P2 v2 좌측 '내 목록' 블록 (1A · 2A · 3B): 할 일 / 프로젝트 / 메모 · 장보기.
+ * 0건 블록은 숨기고(빈 섹션으로 눈을 어지럽히지 않음), 블록 제목을 누르면 개별 접기한다.
+ */
+function blockHtml(key, rowsHtml, count, opts) {
+  const o = opts || {};
+  if (!count) return '';
+  const collapsed = listState.collapsedSections.has(key);
+  return `<section class="lblock lblock-${key}" data-list-block="${key}">
+    <div class="lblock-head">
+      <span class="lblock-title" data-sec-toggle="${key}"><span class="sec-caret">${collapsed ? '▸' : '▾'}</span>${esc(LEFT_LIST_BLOCKS[key])}</span>
+      <span class="lblock-count">${count}</span>
+      ${secAddBtnHtml(key, LEFT_LIST_BLOCKS[key])}
+    </div>
+    ${secQuickFormHtml(key)}
+    ${collapsed ? '' : `<div class="lblock-body" role="list">${rowsHtml}</div>`}
+  </section>`;
+}
+
+function projectHtml(proj) {
+  const p = proj.item;
+  const collapsed = !!((store.getState().settings.leftCollapsedProjects || {})[p.id]);
+  const pr = proj.progress || { done: 0, total: 0, pct: null };
+  const pct = pr.pct == null ? 0 : pr.pct;
+  const label = pr.total > 0 ? `${pr.done}/${pr.total}${pr.pct != null ? ' · ' + pr.pct + '%' : ''}` : '집계 제외';
+  let html = `<div class="proj-item${p.status === 'done' ? ' is-done' : ''}" data-proj-id="${p.id}">`;
+  html += rowHtml(p, { hideProgress: true, extraBtn: secAddBtnHtml('project:' + p.id, '하위 작업') });
+  html += secQuickFormHtml('project:' + p.id);
+  html += `<div class="proj-progress">
+    <span class="proj-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${esc(p.title)} 진행률 ${pr.pct == null ? '집계 제외' : pct + '%'}"><span class="proj-bar-fill" style="width:${pct}%"></span></span>
+    <span class="proj-pct" title="말단 작업 기준 진행률">${esc(label)}</span>
+  </div>`;
+  if (!collapsed && proj.children.length) {
+    html += `<div class="proj-kids" role="group" aria-label="${esc(p.title)} 하위 작업">` + proj.children.map((c) => rowHtml(c.item, { depth: c.depth, hideProgress: c.depth > 1 })).join('') + `</div>`;
+  }
+  html += '</div>';
+  return html;
+}
+
+function renderLeft() {
+  const st = store.getState();
+  const today = store.today();
+  const all = Object.values(st.items);
+  const filter = st.settings.activeFilter;
+
+  // ---- 필터가 적용된 경우 ----
+  if (filter) {
+    let rows = [];
+    let label = filter.label || '필터';
+    const pcRows=pcFilterItems(st,today);
+    if (pcRows!==null) rows=pcRows;
+    else if (filter.kind === 'range') {
+      rows = filterItemsByRange(st, filter.range);
+    } else if (filter.kind === 'notes') {
+      const terms = String(filter.terms || '').split(/\s+/).filter(Boolean);
+      rows = all.filter((i) => i.type === 'note' && terms.every((t) => `${i.title} ${i.memo}`.toLowerCase().includes(t.toLowerCase())));
+    } else if (filter.kind === 'search') {
+      rows = store.search(filter.query).items;
+    } else if (filter.kind === 'item') {
+      rows = st.items[filter.itemId] ? [st.items[filter.itemId]] : [];
+    } else if (filter.kind === 'summary') {
+      rows = filterItemsBySummary(st, filter.summary, today);
+    }
+    rows = sortByLeftOrder(rows, st.settings.leftOrder);
+    const rowsHtml = rows
+      .map((it) => {
+        const parents = getParentIds(st, it.id);
+        const ptitle = parents.length && st.items[parents[0]] ? st.items[parents[0]].title : null;
+        return rowHtml(it, { parentTitle: ptitle });
+      })
+      .join('');
+    leftScroll.innerHTML =
+      `<div class="filter-banner"><span title="${esc(label)}">${esc(label)} · ${rows.length}개</span><button type="button" data-filter-clear="1" title="필터 해제 (Esc)" aria-label="필터 해제">✕</button></div>` +
+      (rowsHtml || `<div class="sec-empty">조건에 맞는 항목이 없어요.</div>`) +
+      `<section class="sec"><div class="sec-empty">필터 해제 시 전체 작업을 볼 수 있어요.</div></section>`;
+    $('#left-count').textContent = `${rows.length}개`;
+    restoreLeftInputFocus();
+    return;
+  }
+
+  // ---- 일반 뷰 (P2 v2: 3블록 — ① 할 일 ② 프로젝트 ③ 메모 · 장보기) ----
+  const isTime=(st.settings.pcListMode||'time')==='time';
+  $('#list-time').setAttribute('aria-pressed', String(isTime));
+  $('#list-project').setAttribute('aria-pressed', String(!isTime));
+  if(isTime) {
+    const m=pcExecutionModel(st,today);
+    const section=(key,label,list)=>{
+      const collapsed=listState.collapsedSections.has(key);
+      return `<section class="lblock lblock-time"><div class="sec-head-row"><button type="button" class="time-heading" data-sec-toggle="${key}" aria-expanded="${!collapsed}"><span class="time-chevron">${collapsed?'▸':'▾'}</span>${label}<span class="time-count">${list.length}</span></button>${secAddBtnHtml(key,label)}</div>${secQuickFormHtml(key)}${collapsed?'':`<div role="list">${list.map(it=>rowHtml(it,{hideProgress:true})).join('')||'<p class="time-empty">없음</p>'}</div>`}</section>`;
+    };
+    const lo = st.settings.leftOrder;
+    leftScroll.innerHTML=section('pc-overdue','밀린 할 일',sortByLeftOrder(m.overdue,lo))+section('pc-today','오늘 할 일',sortByLeftOrder(m.today.filter(i=>!m.overdue.some(o=>o.id===i.id)),lo))+section('pc-upcoming','다가오는 할 일',sortByLeftOrder(m.upcoming,lo))+section('pc-undated','미분류 · 날짜 미정',sortByLeftOrder(m.undated,lo));
+    $('#left-count').textContent=`${all.filter(i=>i.status!=='archived').length}항목`;
+    restoreLeftInputFocus();
+    return;
+  }
+  const model = buildLeftListModel(st, today);
+  const tasksHtml = model.tasks.map((i) => rowHtml(i)).join('');
+  const projectsHtml = model.projects.map((proj) => projectHtml(proj)).join('');
+  const notesHtml = model.notes.map((i) => rowHtml(i)).join('');
+
+  leftScroll.innerHTML =
+    blockHtml('tasks', tasksHtml, model.tasks.length) +
+    blockHtml('projects', projectsHtml, model.projects.length) +
+    blockHtml('notes', notesHtml, model.notes.length) +
+    (model.tasks.length + model.projects.length + model.notes.length === 0
+      ? `<div class="sec-empty lblock-empty">표시할 항목이 없어요. 상단 입력창에 생각나는 대로 적어 보세요.</div>`
+      : '');
+
+  $('#left-count').textContent = `${all.length}항목`;
+  restoreLeftInputFocus();
+}
+
+/* left list events ---------------------------------------------------------- */
+$('#list-time').addEventListener('click',()=>store.setSetting('pcListMode','time'));
+$('#list-project').addEventListener('click',()=>store.setSetting('pcListMode','project'));
+$('#scope-all').addEventListener('click',()=>{store.setSetting('activeFilter',null);});
+$('#scope-today').addEventListener('click',()=>{store.setSetting('activeFilter',{kind:'summary',summary:'today',label:'오늘'});});
+const scopeCompletedBtn = $('#scope-completed');
+if (scopeCompletedBtn) scopeCompletedBtn.addEventListener('click',()=>store.setSetting('pcShowDone',store.getState().settings.pcShowDone===false));
+
+
+let suppressLeftClick = false;
+leftScroll.addEventListener('click', (e) => {
+  if (suppressLeftClick) {
+    suppressLeftClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  // 인라인 입력칸(제목 수정·섹션 빠른 추가) 안 클릭은 행 선택/재렌더를 유발하지 않게 통과시킨다
+  if (e.target.closest && e.target.closest('input, textarea, select')) return;
+  const st = store.getState();
+  const filterClear = e.target.closest('[data-filter-clear]');
+  if (filterClear) {
+    store.setSetting('activeFilter', null);
+    return;
+  }
+  const secAdd = e.target.closest('[data-sec-add]');
+  if (secAdd) {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = secAdd.dataset.secAdd;
+    sidebarQuickAdd = sidebarQuickAdd && sidebarQuickAdd.target === target ? null : { target };
+    listState.renamingId = null;
+    if (target.indexOf('project:') === 0) {
+      const pid = target.slice(8);
+      listState.collapsedParents.delete(pid);
+      const cur = Object.assign({}, st.settings.leftCollapsedProjects || {});
+      if (cur[pid]) { delete cur[pid]; store.setSetting('leftCollapsedProjects', cur); }
+    }
+    renderLeft();
+    focusSidebarQuickInput();
+    return;
+  }
+  const secCancel = e.target.closest('[data-sec-quick-cancel]');
+  if (secCancel) {
+    e.preventDefault();
+    sidebarQuickAdd = null;
+    renderLeft();
+    return;
+  }
+  const secToggle = e.target.closest('[data-sec-toggle]');
+  if (secToggle) {
+    const k = secToggle.dataset.secToggle;
+    if (listState.collapsedSections.has(k)) listState.collapsedSections.delete(k);
+    else listState.collapsedSections.add(k);
+    renderLeft();
+    return;
+  }
+  const caret = e.target.closest('[data-row-caret]');
+  if (caret) {
+    const id = caret.dataset.rowCaret;
+    const projEl = caret.closest('.proj-item');
+    if (projEl && projEl.dataset.projId) {
+      // 18-1절: 프로젝트 접기 상태 자동 저장
+      const cur = Object.assign({}, st.settings.leftCollapsedProjects || {});
+      if (cur[id]) delete cur[id];
+      else cur[id] = true;
+      store.setSetting('leftCollapsedProjects', cur);
+      return;
+    }
+    if (listState.collapsedParents.has(id)) listState.collapsedParents.delete(id);
+    else listState.collapsedParents.add(id);
+    renderLeft();
+    return;
+  }
+  const check = e.target.closest('[data-row-check]');
+  if (check) {
+    const id = check.dataset.rowCheck;
+    listState.selectedItemId = id;
+    requestToggle(id);
+    return;
+  }
+  const title=e.target.closest('[data-row-title]');
+  if(title) {
+    const tid = title.dataset.rowTitle;
+    if (st.items[tid]?.type === 'task') {
+      if (e.detail >= 2) return;
+      if (rowTitleClickTimer) clearTimeout(rowTitleClickTimer);
+      rowTitleClickTimer = setTimeout(() => { rowTitleClickTimer = null; requestToggle(tid); }, 230);
+      return;
+    }
+  }
+  const star = e.target.closest('[data-row-star]');
+  if (star) {
+    store.toggleImportant(star.dataset.rowStar);
+    return;
+  }
+  const editBtn = e.target.closest('[data-row-edit]');
+  if (editBtn) {
+    // 연필(✎)은 오른쪽 상세 패널 대신 이 자리에서 인라인 제목 수정
+    startRowRename(editBtn.dataset.rowEdit);
+    return;
+  }
+  const openBtn = e.target.closest('[data-row-open]');
+  if (openBtn) {
+    placeItemOnCanvas(openBtn.dataset.rowOpen);
+    return;
+  }
+  const row = e.target.closest('.row');
+  if (row) {
+    const id = row.dataset.itemId;
+    listState.selectedItemId = id;
+    selectActiveProject(id);
+    const node = Object.values(st.canvas.nodes).find((n) => n.itemId === id);
+    if (document.body.classList.contains('today-mode')) store.setSetting('pcView', 'canvas');
+    if (node) {
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => canvas.focusItem(id));
+      else canvas.focusItem(id);
+    }
+    renderLeft();
+  }
+});
+
+leftScroll.addEventListener('dblclick', (e) => {
+  const title = e.target.closest('[data-row-title]');
+  if (title) {
+    e.preventDefault();
+    startRowRename(title.dataset.rowTitle);
+    return;
+  }
+  const row=e.target.closest('.row');
+  if(!row || e.target.closest('button,input'))return;
+  openInlineEditor(row.dataset.itemId,'row');
+});
+
+leftScroll.addEventListener('submit', (e) => {
+  const form = e.target.closest && e.target.closest('[data-sec-quick-form]');
+  if (!form) return;
+  e.preventDefault();
+  submitSidebarQuickForm(form);
+});
+
+leftScroll.addEventListener('keydown', (e) => {
+  const qinp = e.target.closest('[data-sec-quick-input]');
+  if (qinp) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitSidebarQuickForm(qinp.closest('form'));
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      sidebarQuickAdd = null;
+      renderLeft();
+    }
+    return;
+  }
+  const inp = e.target.closest('[data-rename-input]');
+  if (!inp) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const id = inp.dataset.renameInput;
+    const val = inp.value.trim();
+    listState.renamingId = null;
+    if (val) store.updateItem(id, { title: val }, { label: '제목 수정' });
+    else renderLeft();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    listState.renamingId = null;
+    renderLeft();
+  }
+});
+leftScroll.addEventListener(
+  'focusout',
+  (e) => {
+    const inp = e.target.closest('[data-rename-input]');
+    if (!inp) return;
+    const id = inp.dataset.renameInput;
+    const val = inp.value.trim();
+    if (listState.renamingId === id) {
+      listState.renamingId = null;
+      if (val) store.updateItem(id, { title: val }, { label: '제목 수정' });
+      else renderLeft();
+    }
+  },
+  true
+);
+
+/* P5: 좌측 목록 행 어디든 누르거나 꾹 눌러 드래그해 순서 변경 · 캔버스에 올리기 (포인터 이벤트 — 마우스·터치 공용) ---- */
+let leftDrag = null;
+
+function isLeftRowControl(el) {
+  return !!(
+    el &&
+    el.closest &&
+    el.closest('button, input, textarea, select, a, [contenteditable="true"], [data-row-check], [data-row-caret]')
+  );
+}
+
+function clearLeftDropMarks() {
+  leftScroll.querySelectorAll('.row.drop-before, .row.drop-after').forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+}
+
+function startLeftDrag() {
+  const d = leftDrag;
+  if (!d) return;
+  if (d.timer) {
+    clearTimeout(d.timer);
+    d.timer = null;
+  }
+  d.phase = 'active';
+  d.row.classList.add('is-reordering');
+  document.body.classList.add('left-row-dragging');
+  const ghost = document.createElement('div');
+  ghost.className = 'row-drag-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  const tt = d.row.querySelector('.row-title');
+  ghost.textContent = tt ? tt.textContent : '';
+  document.body.appendChild(ghost);
+  d.ghost = ghost;
+  d.touchBlocker = (ev) => {
+    if (ev.cancelable) ev.preventDefault();
+  };
+  document.addEventListener('touchmove', d.touchBlocker, { passive: false });
+  updateLeftDrag({ clientX: d.lastX, clientY: d.lastY });
+}
+
+function updateLeftDrag(e) {
+  const d = leftDrag;
+  if (!d || d.phase !== 'active') return;
+  if (d.ghost) {
+    d.ghost.style.left = e.clientX + 14 + 'px';
+    d.ghost.style.top = e.clientY - 14 + 'px';
+  }
+  clearLeftDropMarks();
+  d.target = null;
+  d.dropAfter = false;
+  const lr = leftScroll.getBoundingClientRect();
+  if (e.clientX > lr.right + 6) return; // 왼쪽 목록 밖(캔버스 위) → 캔버스 드롭 후보
+  const sib = Array.from(d.parentEl.children).filter((el) => el.classList && el.classList.contains('row') && el !== d.row);
+  let beforeEl = null;
+  for (const el of sib) {
+    const r = el.getBoundingClientRect();
+    if (e.clientY < r.top + r.height / 2) {
+      beforeEl = el;
+      break;
+    }
+  }
+  if (beforeEl) {
+    d.target = beforeEl;
+    d.dropAfter = false;
+    beforeEl.classList.add('drop-before');
+  } else if (sib.length) {
+    d.target = sib[sib.length - 1];
+    d.dropAfter = true;
+    d.target.classList.add('drop-after');
+  }
+}
+
+function finishLeftDrag(e, cancelled) {
+  const d = leftDrag;
+  if (!d) return;
+  if (e && e.pointerId !== undefined && d.pointerId !== undefined && e.pointerId !== d.pointerId) return;
+  leftDrag = null;
+  if (d.timer) clearTimeout(d.timer);
+  if (d.touchBlocker) document.removeEventListener('touchmove', d.touchBlocker);
+  if (d.phase !== 'active') return;
+  d.row.classList.remove('is-reordering');
+  document.body.classList.remove('left-row-dragging');
+  if (d.ghost && d.ghost.parentElement) d.ghost.parentElement.removeChild(d.ghost);
+  clearLeftDropMarks();
+  suppressLeftClick = true;
+  setTimeout(() => {
+    suppressLeftClick = false;
+  }, 80);
+  if (cancelled || !e) return;
+  const x = e.clientX;
+  const y = e.clientY;
+  const vp = $('#canvas-viewport');
+  const vpRect = vp ? vp.getBoundingClientRect() : null;
+  const inCanvas =
+    vpRect &&
+    x >= vpRect.left &&
+    x <= vpRect.right &&
+    y >= vpRect.top &&
+    y <= vpRect.bottom &&
+    !document.body.classList.contains('today-mode');
+  if (inCanvas) {
+    canvas.placeItemAtScreen(d.itemId, x, y);
+    return;
+  }
+  if (!d.target) return;
+  const projItem = d.parentEl.closest ? d.parentEl.closest('.proj-item') : null;
+  if (projItem && d.parentEl.classList.contains('proj-kids')) {
+    const projId = projItem.dataset.projId;
+    const sib = Array.from(d.parentEl.children).filter((el) => el.classList && el.classList.contains('row'));
+    const ti = sib.indexOf(d.target);
+    let beforeItemId = null;
+    if (!d.dropAfter) beforeItemId = d.target.dataset.itemId;
+    else {
+      const next = sib[ti + 1];
+      beforeItemId = next ? next.dataset.itemId : null;
+    }
+    if (beforeItemId !== d.itemId) {
+      const res = store.moveSubtask(d.itemId, projId, { beforeItemId });
+      if (res && res.ok && res.changed) {
+        const it = store.getState().items[d.itemId];
+        toast(`‘${it ? it.title : ''}’ 순서를 바꿨어요.`);
+      }
+    }
+    return;
+  }
+  const order = Array.from(leftScroll.querySelectorAll('.row[data-item-id]'))
+    .map((el) => el.dataset.itemId)
+    .filter(Boolean);
+  const without = order.filter((id) => id !== d.itemId);
+  const ti = without.indexOf(d.target.dataset.itemId);
+  if (ti === -1) return;
+  without.splice(d.dropAfter ? ti + 1 : ti, 0, d.itemId);
+  store.setSetting('leftOrder', without);
+  toast('목록 순서를 저장했어요.');
+}
+
+leftScroll.addEventListener('pointerdown', (e) => {
+  if (leftDrag) return;
+  if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
+  const row = e.target && e.target.closest ? e.target.closest('.row') : null;
+  if (!row || !leftScroll.contains(row)) return;
+  if (isLeftRowControl(e.target)) return; // 버튼·체크박스·입력창 등 상호작용 요소는 제외
+  const id = row.dataset.itemId;
+  if (!id) return;
+  const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+  leftDrag = {
+    phase: 'pending',
+    row,
+    itemId: id,
+    pointerId: e.pointerId,
+    isTouch,
+    startX: e.clientX,
+    startY: e.clientY,
+    lastX: e.clientX,
+    lastY: e.clientY,
+    parentEl: row.parentElement,
+    timer: null,
+    ghost: null,
+    target: null,
+    dropAfter: false,
+  };
+  if (isTouch) {
+    leftDrag.timer = setTimeout(() => {
+      if (leftDrag && leftDrag.phase === 'pending') startLeftDrag();
+    }, 280);
+  }
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!leftDrag) return;
+  if (e.pointerId !== undefined && leftDrag.pointerId !== undefined && e.pointerId !== leftDrag.pointerId) return;
+  leftDrag.lastX = e.clientX;
+  leftDrag.lastY = e.clientY;
+  if (leftDrag.phase === 'pending') {
+    const dist = Math.hypot(e.clientX - leftDrag.startX, e.clientY - leftDrag.startY);
+    if (leftDrag.isTouch) {
+      if (dist > 8) {
+        if (leftDrag.timer) clearTimeout(leftDrag.timer);
+        leftDrag = null; // 스크롤에 맡긴다
+      }
+      return;
+    }
+    if (dist < 5) return;
+    startLeftDrag();
+  }
+  if (leftDrag && leftDrag.phase === 'active') {
+    if (e.cancelable && e.preventDefault) e.preventDefault();
+    updateLeftDrag(e);
+  }
+});
+window.addEventListener('pointerup', (e) => finishLeftDrag(e, false));
+window.addEventListener('pointercancel', (e) => finishLeftDrag(e, true));
+
+function placeItemOnCanvas(itemId) {
+  const st = store.getState();
+  const item = st.items[itemId];
+  if (!item) return;
+  const existing = Object.values(st.canvas.nodes).find((n) => n.itemId === itemId);
+  if (existing) {
+    canvas.selectAndFocusNode(existing.id);
+    toast(`‘${item.title}’은(는) 이미 캔버스에 있어요(같은 itemId 노드).`);
+    return;
+  }
+  const view = st.canvas.view;
+  const vp = $('#canvas-viewport').getBoundingClientRect();
+  const wx = (vp.width / 2 - view.panX) / view.zoom - 150 + (Object.keys(st.canvas.nodes).length % 5) * 24;
+  const wy = (vp.height / 2 - view.panY) / view.zoom - 60 + (Object.keys(st.canvas.nodes).length % 4) * 18;
+  const node = store.placeOnCanvas(itemId, wx, wy, { label: '캔버스에 노드 올리기' });
+  if (node) {
+    canvas.selectAndFocusNode(node.id);
+    toast(`‘${item.title}’ 노드를 만들었어요 — 같은 itemId 참조(데이터 복제 없음)`);
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   P0/P1/P2 요약 스트립 (PC 좌측 상단 — 컴팩트 칩: 오늘/마감 임박/진행 프로젝트, 지난 마감은 1건 이상일 때만)
+   -------------------------------------------------------------------------- */
+
+
+/* ----------------------------------------------------------------------------
+   2-2 사용자별 글자 크기 · 13절 캔버스 보기 필터 UI · 24절 저장/동기화 상태
+   -------------------------------------------------------------------------- */
+
+let lastAppliedFontScale = null;
+function applyUiFontScale() {
+  const scale = normalizeUiFontScale(store.getState().settings.uiFontScale);
+  document.documentElement.style.setProperty('--ui-scale', String(scale));
+  document.documentElement.dataset.uiScale = String(scale);
+  lastAppliedFontScale = scale;
+  applyUiFontScaleButtons();
+}
+function applyUiFontScaleButtons() {
+  const scale = normalizeUiFontScale(store.getState().settings.uiFontScale);
+  document.querySelectorAll('button[data-ui-scale]').forEach((b) => {
+    const on = Number(b.dataset.uiScale) === scale;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function setUiFontScaleFromUi(scale) {
+  const next = store.setUiFontScale(scale);
+  applyUiFontScale();
+  toast(`글자 크기 → ${next === 0.9 ? '작게(90%)' : next === 1.15 ? '크게(115%)' : next === 1.3 ? '매우 크게(130%)' : '기본(100%)'}`);
+  // 글자 크기 변경으로 노드·위젯 크기가 달라지므로 다시 측정·렌더
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { canvas.render(); if (pcView() === 'today') renderToday(); });
+  else { canvas.render(); if (pcView() === 'today') renderToday(); }
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('button[data-ui-scale]') : null;
+  if (!btn) return;
+  e.preventDefault();
+  setUiFontScaleFromUi(Number(btn.dataset.uiScale));
+});
+
+const canvasFilterPop = $('#canvas-filter-popover');
+const canvasFilterBtn = $('#btn-canvas-filter');
+const activeFilterChips = $('#active-filter-chips');
+
+function renderCanvasFilterUi() {
+  const st = store.getState();
+  const f = normalizeCanvasFilter(st.settings.canvasFilter);
+  const done = st.settings.doneDisplay || 'dim';
+  if (canvasFilterPop) {
+    canvasFilterPop.querySelectorAll('[data-cf-key]').forEach((inp) => {
+      inp.checked = !!f[inp.dataset.cfKey];
+    });
+    canvasFilterPop.querySelectorAll('input[name="cfp-done"]').forEach((inp) => {
+      inp.checked = inp.value === done;
+    });
+  }
+  if (canvasFilterBtn) {
+    const activeCount = ['projects', 'tasks', 'stickies'].filter((k) => !f[k]).length + ['todayOnly', 'importantOnly', 'overdueOnly'].filter((k) => f[k]).length + (done !== 'dim' ? 1 : 0);
+    canvasFilterBtn.classList.toggle('is-active', activeCount > 0);
+    canvasFilterBtn.textContent = activeCount > 0 ? `▽ 보기 설정 (${activeCount})` : '▽ 보기 설정';
+  }
+  if (activeFilterChips) {
+    const chips = [];
+    if (!f.projects) chips.push(['projects', '프로젝트 숨김']);
+    if (!f.tasks) chips.push(['tasks', '일반 작업 숨김']);
+    if (!f.stickies) chips.push(['stickies', '포스트잇 숨김']);
+    if (done === 'hide') chips.push(['doneDisplay', '완료 숨기기']);
+    else if (done === 'show') chips.push(['doneDisplay', '완료 모두 표시']);
+    if (f.todayOnly) chips.push(['todayOnly', '오늘 할 일만']);
+    if (f.importantOnly) chips.push(['importantOnly', '중요 작업만']);
+    if (f.overdueOnly) chips.push(['overdueOnly', '기한 초과만']);
+    activeFilterChips.innerHTML = chips.length
+      ? chips.map(([k, label]) => `<button type="button" class="af-chip" data-af-clear="${k}" title="필터 해제">${esc(label)} <span aria-hidden="true">✕</span></button>`).join('') +
+        `<button type="button" class="af-chip af-clear-all" data-af-clear="all" title="필터 전체 초기화">전체 초기화</button>`
+      : '';
+    activeFilterChips.hidden = !chips.length;
+  }
+}
+function toggleCanvasFilterKey(key) {
+  const st = store.getState();
+  const f = normalizeCanvasFilter(st.settings.canvasFilter);
+  f[key] = !f[key];
+  store.updateCanvasFilter(f);
+}
+if (canvasFilterBtn && canvasFilterPop) {
+  canvasFilterBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    canvasFilterPop.hidden = !canvasFilterPop.hidden;
+    canvasFilterBtn.setAttribute('aria-expanded', canvasFilterPop.hidden ? 'false' : 'true');
+    renderCanvasFilterUi();
+  });
+  canvasFilterPop.addEventListener('click', (e) => e.stopPropagation());
+  canvasFilterPop.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t) return;
+    if (t.dataset && t.dataset.cfKey) {
+      toggleCanvasFilterKey(t.dataset.cfKey);
+    } else if (t.name === 'cfp-done') {
+      const mode = store.setDoneDisplay(t.value);
+      toast(`완료 작업 표시 → ${mode === 'show' ? '모두 표시' : mode === 'hide' ? '숨기기' : '흐리게 표시'}`);
+    }
+    renderCanvasFilterUi();
+  });
+  const resetBtn = $('#canvas-filter-reset');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      const st = store.getState();
+      // 조건 필터 + 완료 표시를 기본값으로
+      store.resetCanvasFilter();
+      if (canvasFilterPop) canvasFilterPop.hidden = true;
+      if (canvasFilterBtn) canvasFilterBtn.setAttribute('aria-expanded', 'false');
+      toast('캔버스 보기 필터를 모두 초기화했어요.');
+    });
+  }
+}
+if (activeFilterChips) {
+  activeFilterChips.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-af-clear]');
+    if (!chip) return;
+    const key = chip.dataset.afClear;
+    if (key === 'all') store.resetCanvasFilter();
+    else if (key === 'doneDisplay') store.setDoneDisplay('dim');
+    else {
+      const f = normalizeCanvasFilter(store.getState().settings.canvasFilter);
+      f[key] = true;
+      store.updateCanvasFilter(f);
+    }
+    renderCanvasFilterUi();
+  });
+}
+document.addEventListener('click', (e) => {
+  if (!canvasFilterPop || canvasFilterPop.hidden) return;
+  if (e.target && e.target.closest && (e.target.closest('#canvas-filter-popover') || e.target.closest('#btn-canvas-filter'))) return;
+  canvasFilterPop.hidden = true;
+  if (canvasFilterBtn) canvasFilterBtn.setAttribute('aria-expanded', 'false');
+});
+
+/* ---- 24절 저장 및 동기화 상태 표시 ---- */
+const saveStatusEl = $('#save-status');
+function renderSaveStatus() {
+  if (!saveStatusEl) return;
+  const local = typeof store.getSaveStatus === 'function' ? store.getSaveStatus() : 'saved';
+  const syncSt = sync.getStatus();
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  let text = '모든 변경사항 저장됨';
+  let cls = 'is-saved';
+  if (local === 'saving') {
+    text = '저장 중...';
+    cls = 'is-saving';
+  } else if (local === 'failed') {
+    text = '저장 실패 · 다시 시도';
+    cls = 'is-failed';
+  } else if (syncSt && syncSt.code) {
+    if (!online) {
+      text = '오프라인 · 연결되면 동기화';
+      cls = 'is-offline';
+    } else if (syncSt.status === 'syncing' || syncSt.status === 'connecting') {
+      text = '동기화 중...';
+      cls = 'is-syncing';
+    } else if (syncSt.status === 'offline') {
+      text = '동기화 대기 · 다시 시도';
+      cls = 'is-failed';
+    }
+  }
+  saveStatusEl.textContent = text;
+  saveStatusEl.className = 'save-status ' + cls;
+  saveStatusEl.title = cls === 'is-failed' ? '클릭해서 다시 저장/동기화' : '저장 상태 — 클릭하면 동기화 설정';
+}
+if (saveStatusEl) {
+  saveStatusEl.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (typeof store.getSaveStatus === 'function' && store.getSaveStatus() === 'failed') {
+      const ok = await store.retrySave();
+      toast(ok ? '다시 저장했어요.' : '저장에 다시 실패했어요.', ok ? 'success' : 'warn');
+      renderSaveStatus();
+      return;
+    }
+    const st = sync.getStatus();
+    if (st && st.code && st.status === 'offline' && typeof sync.pullNow === 'function') {
+      try { await sync.pullNow(); } catch (err) { /* 무시 */ }
+    }
+    openSyncPopup();
+  });
+}
+if (typeof store.subscribeSaveStatus === 'function') {
+  store.subscribeSaveStatus(() => renderSaveStatus());
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => renderSaveStatus());
+  window.addEventListener('offline', () => renderSaveStatus());
+}
+
+
+const summaryStrip = $('#summary-strip');
+
+function renderSummary() {
+  const st = store.getState();
+  const m=pcExecutionModel(st,store.today());
+  $('#sum-today').textContent=String(m.today.length);
+  $('#sum-overdue').textContent=String(m.overdue.length);
+  $('#sum-projects').textContent=String(m.projects.length);
+  $('#sum-completion').textContent=`${m.done}/${m.today.length} 완료`;
+  $('#sum-progress-fill').style.width=(m.today.length?m.done/m.today.length*100:0)+'%';
+  const scopeAll = $('#scope-all'); if (scopeAll) scopeAll.setAttribute('aria-pressed', String(!st.settings.activeFilter));
+  const scopeToday = $('#scope-today'); if (scopeToday) scopeToday.setAttribute('aria-pressed', String(st.settings.activeFilter && st.settings.activeFilter.summary === 'today'));
+  const scopeDone = $('#scope-completed'); if (scopeDone) { scopeDone.setAttribute('aria-pressed', String(st.settings.doneDisplay !== 'hide')); scopeDone.textContent = st.settings.doneDisplay === 'hide' ? '완료 숨김' : '완료 표시'; }
+  const af = st.settings.activeFilter;
+  const current = af && af.kind === 'summary' ? af.summary : null;
+  summaryStrip.querySelectorAll('[data-summary]').forEach((b) => {
+    const on = b.dataset.summary === current;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+summaryStrip.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-summary]');
+  if (!btn) return;
+  const kind = btn.dataset.summary;
+  const cur = store.getState().settings.activeFilter;
+  if (cur && cur.kind === 'summary' && cur.summary === kind) {
+    store.setSetting('activeFilter', null);
+  } else {
+    store.setSetting('activeFilter', { kind: 'summary', summary: kind, label: SUMMARY_LABEL[kind] || '요약' });
+    leftScroll.scrollTop = 0;
+  }
+});
+
+/* ----------------------------------------------------------------------------
+   PLAN.P 2차 '오늘 보기' — 날짜 헤더 · 가로형 요약 스트립 · 자유 배치 위젯
+   (3절 리뉴얼 · 4절 위젯 가로/세로/모서리 리사이즈 + 헤더 이동 + 겹침 재배치 + 자동 저장/동기화)
+   -------------------------------------------------------------------------- */
+
+const appShellEl = $('#app-shell');
+const todayViewEl = $('#today-view');
+const todayKpisEl = $('#today-kpis');
+const todayCardsEl = $('#today-cards');
+const todayDateEl = $('#today-date');
+const todayScreenBtn = $('#today-screen-settings-btn');
+const todayScreenPop = $('#today-screen-settings');
+const todayBento = $('#today-bento');
+const T_WIDGET_KEYS = ['today', 'projects', 'upcoming', 'questions'];
+const T_WIDGET_LABEL = { today: '오늘 할 일', projects: '진행 중 프로젝트', upcoming: '다가오는 일정', questions: '확인 필요' };
+const T_WIDGET_MIN_W = 280;
+const T_WIDGET_MIN_H = 120;
+const T_WIDGET_GAP = 14;
+
+let todayQuickAdd = null; // { card: 'today' | 'projects' | 'upcoming', draft }
+const TODAY_QUICK_PLACEHOLDER = {
+  today: '오늘 할 일 입력 후 Enter (예: 치과 예약 · 내일 병원)',
+  projects: '새 프로젝트 이름 입력 후 Enter',
+  upcoming: '일정 · 장보기 입력 후 Enter (예: 우유 떨어짐 · 12월 30일 보고서 마감)',
+};
+const TODAY_QUICK_KEYMAP = { today: 'focus', projects: 'projects', upcoming: 'upcoming' };
+let todayQuestionIndex = 0; // 확인 필요 위젯: 한 번에 1개 질문
+let todayQuestionCustomOpen = false;
+let todayQuestionSnoozeOpen = false;
+let todayEffectiveLayout = null;
+
+function quickAddFromCard(card, text) {
+  const t = String(text || '').trim();
+  if (!t) return { ok: false };
+  const res = applyQuickAddInput(store, TODAY_QUICK_KEYMAP[card] || card, t, new Date());
+  if (res.pendingConfirm.length) {
+    toast(`확인 필요: ${res.summary || '입력을 확인해 주세요'}`, 'warn');
+    pendingQueue = res.pendingConfirm.slice();
+    showNextPending();
+    return res;
+  }
+  const ok = res.actions.some((a) => a.ok);
+  if (res.summary) {
+    toast(res.summary, ok ? 'success' : 'warn', {
+      actionLabel: ok && store.canUndo() ? '되돌리기' : null,
+      onAction: () => {
+        store.undo();
+        toast('방금 추가를 되돌렸어요.');
+      },
+    });
+  }
+  return res;
+}
+
+function pcView() {
+  return store.getState().settings.pcView === 'today' ? 'today' : 'canvas';
+}
+
+function setPcView(view) {
+  const v = view === 'today' ? 'today' : 'canvas';
+  if (store.getState().settings.pcView !== v) store.setSetting('pcView', v);
+  else applyLayout();
+  if (v === 'canvas') {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => canvas.render());
+    else canvas.render();
+  }
+}
+
+function bentoUndoToast(message) {
+  toast(message, 'success', {
+    actionLabel: '되돌리기',
+    onAction: () => {
+      store.undo();
+      toast('방금 변경을 되돌렸어요.');
+    },
+  });
+}
+
+/** 오늘 보기에서 프로젝트/작업 클릭 → 캔버스로 전환 후 15절 Focus Navigation */
+function openItemOnCanvas(itemId) {
+  const st = store.getState();
+  const item = st.items[itemId];
+  if (!item) return;
+  store.setSetting('pcView', 'canvas');
+  const go = () => {
+    const node = Object.values(store.getState().canvas.nodes).find((n) => n.itemId === itemId);
+    if (node) {
+      canvas.focusItem(itemId);
+      canvas.render();
+    } else {
+      placeItemOnCanvas(itemId);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => canvas.focusItem(itemId));
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+  else go();
+}
+
+function bentoComplete(id) {
+  const st = store.getState();
+  const it = st.items[id];
+  if (!it) return;
+  if (it.status === 'done') {
+    store.toggleDone(id);
+    bentoUndoToast(`‘${it.title}’ 완료를 해제했어요.`);
+    return;
+  }
+  store.toggleDone(id);
+  bentoUndoToast(`‘${it.title}’ 완료했어요.`);
+}
+
+function bentoPostpone(id) {
+  const it = store.getState().items[id];
+  if (!it) return;
+  const patch = bentoPostponePatch(it, store.today());
+  store.updateItem(id, patch, { label: '내일로 미루기' });
+  bentoUndoToast(`‘${it.title}’ 내일로 미뤘어요.`);
+}
+
+function bentoBringToday(id) {
+  const it = store.getState().items[id];
+  if (!it) return;
+  const patch = bentoTodayPatch(it, store.today());
+  store.updateItem(id, patch, { label: '오늘로 당기기' });
+  bentoUndoToast(`‘${it.title}’ 오늘로 당겼어요.`);
+}
+
+/* ---- 통합 알림함 — 상단 알림 팝오버 + '오늘 보기' 확인 필요 위젯이 함께 쓰는 카드 렌더러 ---- */
+let notifSnoozeOpen = new Set();
+let notifCustomOpen = null;
+
+function notifCardHtml(entry, opts) {
+  const o = opts || {};
+  const q = entry.question || {};
+  const qid = entry.id || q.id;
+  const itemTitle = entry.itemTitle || (entry.linkedTitle != null ? entry.linkedTitle : null);
+  const text = entry.text || q.text || '';
+  const choices = (entry.choices || notificationChoices(q)).slice(0, 3);
+  const primary = entry.primary || bentoQuestionPrimary({ choices });
+  if (o.history) {
+    const statusLabel = NOTIF_STATUS_LABEL[entry.status] || entry.status || '';
+    const when = entry.snoozeUntil ? ` · ${fmtDateTime(entry.snoozeUntil)}` : '';
+    return `<div class="notif-card notif-card-history" data-nq-id="${esc(qid)}" data-status="${esc(entry.status || '')}">
+      <div class="notif-task-row"><span class="notif-task">${esc(itemTitle || '알림')}</span><span class="notif-status ${esc(entry.status || '')}">${esc(statusLabel)}${esc(when)}</span></div>
+      <p class="notif-question">${esc(text)}</p>
+      ${entry.answer ? `<p class="notif-answer">답변: ${esc(entry.answer)}</p>` : ''}
+      <div class="notif-foot">
+        ${entry.status !== 'open' && entry.status !== 'answered' ? `<button type="button" class="notif-btn notif-ghost" data-nq-act="restore" data-qid="${esc(qid)}">다시 열기</button>` : ''}
+        ${entry.status !== 'open' && entry.status !== 'answered' ? `<button type="button" class="notif-btn notif-ghost" data-nq-act="opennow" data-qid="${esc(qid)}">지금 답하기</button>` : ''}
+      </div>
+    </div>`;
+  }
+  const open = notifSnoozeOpen.has(qid);
+  const customOpen = notifCustomOpen === qid;
+  const btns = choices
+    .map((c, i) => {
+      if (i === 0 && primary.isToday) {
+        return `<button type="button" class="notif-btn notif-primary" data-nq-act="confirm" data-qid="${esc(qid)}" title="${esc(c)}">오늘로 확정</button>`;
+      }
+      return `<button type="button" class="notif-btn${i === 0 ? ' notif-primary' : ''}" data-nq-act="answer" data-qid="${esc(qid)}" data-choice="${esc(c)}">${esc(c)}</button>`;
+    })
+    .join('');
+  const taskHtml = entry.itemId
+    ? `<button type="button" class="notif-task notif-task-link" data-notif-item="${esc(entry.itemId)}" title="노드 캔버스에서 ‘${esc(itemTitle || '')}’ 찾아가기">${esc(itemTitle || '알림')}</button>`
+    : `<span class="notif-task">${esc(itemTitle || '알림')}</span>`;
+  return `<div class="notif-card${entry.due === false ? ' is-notdue' : ''}" data-nq-id="${esc(qid)}" data-status="${esc(entry.status || 'open')}">
+    <div class="notif-task-row">${taskHtml}</div>
+    <p class="notif-question">${esc(text)}</p>
+    ${choices.length ? `<div class="notif-choices">${btns}</div>` : ''}
+    ${choices.length === 0 ? `<form class="notif-free" data-nq-free="${esc(qid)}"><input type="text" class="notif-free-input" data-nq-free-input placeholder="답변을 입력하세요" aria-label="직접 답변" /><button type="submit" class="notif-btn">답변</button></form>` : ''}
+    <div class="notif-foot">
+      <button type="button" class="notif-btn notif-ghost" data-nq-act="snooze-toggle" data-qid="${esc(qid)}" aria-expanded="${open ? 'true' : 'false'}">나중에 답하기</button>
+    </div>
+    ${open ? `<div class="notif-snooze" role="group" aria-label="나중에 답하기">
+      <button type="button" class="notif-btn notif-ghost" data-nq-act="snooze" data-qid="${esc(qid)}" data-mode="1h">1시간 뒤</button>
+      <button type="button" class="notif-btn notif-ghost" data-nq-act="snooze" data-qid="${esc(qid)}" data-mode="3h">3시간 뒤</button>
+      <button type="button" class="notif-btn notif-ghost" data-nq-act="snooze" data-qid="${esc(qid)}" data-mode="tomorrow">내일 오전 9시</button>
+      <button type="button" class="notif-btn notif-ghost" data-nq-act="snooze-custom" data-qid="${esc(qid)}">직접 지정</button>
+      ${customOpen ? `<div class="notif-custom-row"><input type="datetime-local" data-nq-custom-input="${esc(qid)}" aria-label="다시 알림 시각" /><button type="button" class="notif-btn notif-primary" data-nq-act="snooze-custom-apply" data-qid="${esc(qid)}">이 시각에</button></div>` : ''}
+    </div>` : ''}
+  </div>`;
+}
+
+function rerenderNotifications() {
+  if (!questionPopup.hidden) renderQuestionPopup();
+  if (pcView() === 'today' && !document.body.classList.contains('mobile-mode')) renderToday();
+  if (document.body.classList.contains('mobile-mode') && mobile && typeof mobile.render === 'function') mobile.render();
+}
+
+function handleNotificationAction(actEl) {
+  if (!actEl) return;
+  const kind = actEl.dataset.nqAct;
+  const qid = actEl.dataset.qid;
+  if (kind === 'snooze-toggle') {
+    if (notifSnoozeOpen.has(qid)) notifSnoozeOpen.delete(qid);
+    else notifSnoozeOpen.add(qid);
+    if (notifCustomOpen === qid) notifCustomOpen = null;
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'snooze-custom') {
+    notifCustomOpen = qid;
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'snooze-custom-apply') {
+    const inp = document.querySelector(`[data-nq-custom-input="${qid}"]`);
+    const until = inp && inp.value ? new Date(inp.value) : null;
+    if (!until || isNaN(until.getTime())) {
+      toast('다시 알릴 날짜와 시각을 선택해 주세요.', 'warn');
+      return;
+    }
+    notifSnoozeOpen.delete(qid);
+    notifCustomOpen = null;
+    store.snoozeQuestion(qid, 'custom', until.toISOString());
+    toast(`나중에 다시 알려드릴게요 — ${fmtDateTime(until.toISOString())}`);
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'snooze') {
+    const mode = actEl.dataset.mode;
+    notifSnoozeOpen.delete(qid);
+    notifCustomOpen = null;
+    store.snoozeQuestion(qid, mode);
+    const label = { '1h': '1시간 뒤', '3h': '3시간 뒤', tomorrow: '내일 오전 9시' }[mode] || mode;
+    toast(`나중에 다시 알려드릴게요 — ${label}`);
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'answer' || kind === 'confirm') {
+    const q0 = store.getState().questions.find((x) => x.id === qid);
+    const choice = kind === 'confirm' ? null : actEl.dataset.choice;
+    const res = choice == null ? store.confirmQuestionToday(qid) : (store.answerQuestion(qid, choice), { ok: true });
+    notifSnoozeOpen.delete(qid);
+    if (notifCustomOpen === qid) notifCustomOpen = null;
+    if (res && res.ok === false) toast(res.reason || '반영하지 못했어요.', 'warn');
+    else {
+      const linked = q0 && q0.linkedItemId && store.getState().items[q0.linkedItemId];
+      toast(linked ? `‘${linked.title}’에 반영했어요.` : '답변을 저장했어요.', 'success', {
+        actionLabel: '되돌리기',
+        onAction: () => {
+          store.undo();
+          rerenderNotifications();
+        },
+      });
+    }
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'restore') {
+    store.restoreQuestion(qid);
+    toast('다시 열었어요.');
+    rerenderNotifications();
+    return;
+  }
+  if (kind === 'opennow') {
+    const q = store.getState().questions.find((x) => x.id === qid);
+    if (q && q.status !== 'open') store.restoreQuestion(q.id);
+    questionTab = 'now';
+    rerenderNotifications();
+  }
+}
+
+/* ---- 날짜 · D-day 포맷 ---- */
+function tvDateHeading(todayStr) {
+  const p = String(todayStr || '').split('-').map(Number);
+  if (p.length < 3) return '';
+  const d = new Date(p[0], p[1] - 1, p[2]);
+  return `${p[1]}월 ${p[2]}일 · ${'일월화수목금토'[d.getDay()]}요일`;
+}
+function tvDayMonth(dateStr) {
+  const p = String(dateStr || '').split('-').map(Number);
+  if (p.length < 3) return String(dateStr || '');
+  const d = new Date(p[0], p[1] - 1, p[2]);
+  return `${p[1]}월 ${p[2]}일 · ${'일월화수목금토'[d.getDay()]}요일`;
+}
+function tvDday(dateStr, todayStr) {
+  const dd = diffDays(todayStr, dateStr);
+  if (dd == null) return '';
+  if (dd === 0) return 'D-day';
+  return dd < 0 ? `D+${-dd}` : `D-${dd}`;
+}
+
+function tvTodayRow(r) {
+  const it = r.item;
+  const isDone = it.status === 'done';
+  const due = effectiveDueAt(it);
+  const dd = due ? diffDays(store.today(), due) : null;
+  const overdue = r.kind === 'overdue' || (dd != null && dd < 0 && !isDone);
+  const dateTxt = due ? `${overdue ? tvDday(due, store.today()) : tvDday(due, store.today()) || ''}` : '';
+  return `<div class="tv-row${isDone ? ' is-done' : ''}" data-tv-row="${it.id}">
+    <button type="button" class="tv-check${isDone ? ' is-on' : ''}" data-tv-act="complete" data-id="${it.id}" aria-label="${isDone ? '완료 취소' : '완료 처리'}" title="${isDone ? '완료 취소' : '완료 처리'}">${isDone ? '✓' : ''}</button>
+    <button type="button" class="tv-row-title" data-tv-act="edit" data-id="${it.id}" title="${esc(it.title)} — 상세 보기">${esc(it.title)}</button>
+    ${it.important ? '<span class="tv-star" title="중요 작업" aria-label="중요">★</span>' : ''}
+    ${dateTxt ? `<span class="tv-row-date${overdue ? ' is-overdue' : dd === 0 ? ' is-today' : ''}" title="마감일 ${esc(due || '')}">${esc(dateTxt)}</span>` : ''}
+  </div>`;
+}
+
+function tvProjectRow(p, prevPct) {
+  const dueTxt = p.dueDays == null ? '' : p.dueDays < 0 ? `D+${-p.dueDays}` : p.dueDays === 0 ? 'D-day' : `D-${p.dueDays}`;
+  return `<button type="button" class="tv-proj" data-tv-act="project" data-id="${p.item.id}" title="노드 캔버스에서 ‘${esc(p.item.title)}’ 프로젝트로 이동">
+    <span class="tv-proj-top">
+      <span class="tv-proj-name">${esc(p.item.title)}</span>
+      <span class="tv-proj-meta">${dueTxt ? `<span class="tv-proj-due${p.dueDays < 0 ? ' is-overdue' : ''}">${dueTxt}</span>` : ''}<span class="tv-proj-pct">${p.pct}%</span></span>
+    </span>
+    <span class="tv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}" aria-label="${esc(p.item.title)} 진행률 ${p.pct}%"><i data-tv-bar="p:${p.item.id}" style="width:${prevPct || 0}%"></i></span>
+    <span class="tv-proj-count">${p.total ? `${p.done}/${p.total} 작업 완료` : '하위 작업 없음'}</span>
+  </button>`;
+}
+
+function tvUpcomingSection(model, st, today, leaving) {
+  const groups = new Map(); // dateStr | 'undated' → rows
+  for (const r of model.upcoming) {
+    const d = effectiveDueAt(r.item);
+    if (!d) continue;
+    if (!groups.has(d)) groups.set(d, []);
+    groups.get(d).push(r);
+  }
+  const undated = [];
+  const undatedIds = new Set();
+  const undatedLeaves = pcExecutionModel(st, today).undated || [];
+  for (const it of undatedLeaves) {
+    if (it.category === 'shopping') continue;
+    if (it.status === 'done') continue;
+    if (undatedIds.has(it.id)) continue;
+    undatedIds.add(it.id);
+    undated.push({ id: it.id, item: it, kind: 'upcoming', badge: CATEGORY_LABEL[it.category] || '일정', when: '' });
+  }
+  for (const r of [].concat(model.shopping || [], model.notes || [])) {
+    if (undatedIds.has(r.id)) continue;
+    undatedIds.add(r.id);
+    undated.push(r);
+  }
+  const dates = Array.from(groups.keys()).sort();
+  let html = '';
+  for (const d of dates) {
+    const rows = groups.get(d).slice().sort((a, b) => (b.item.important ? 1 : 0) - (a.item.important ? 1 : 0) || String(a.item.title).localeCompare(String(b.item.title)));
+    html += `<div class="tv-up-group">
+      <div class="tv-up-head"><span class="tv-up-date">${esc(tvDayMonth(d))}</span><span class="tv-up-dday">${esc(tvDday(d, today))}</span></div>
+      ${rows.map((r) => tvUpcomingRow(r)).join('')}
+    </div>`;
+  }
+  if (undated.length) {
+    html += `<div class="tv-up-group">
+      <div class="tv-up-head"><span class="tv-up-date">날짜 미정</span></div>
+      ${undated.map((r) => tvUpcomingRow(r)).join('')}
+    </div>`;
+  }
+  return html || '<div class="tv-empty">다가오는 일정이 없어요.</div>';
+}
+
+function tvUpcomingRow(r) {
+  const it = r.item;
+  const isNote = it.type === 'note';
+  const isDone = it.status === 'done';
+  return `<div class="tv-row tv-up-row${isDone ? ' is-done' : ''}" data-tv-row="${it.id}">
+    ${isNote
+      ? `<span class="tv-note-dot" aria-hidden="true">✎</span>`
+      : `<button type="button" class="tv-check${isDone ? ' is-on' : ''}" data-tv-act="complete" data-id="${it.id}" aria-label="${isDone ? '완료 취소' : '완료 처리'}" title="${isDone ? '완료 취소' : '완료 처리'}">${isDone ? '✓' : ''}</button>`}
+    <button type="button" class="tv-row-title" data-tv-act="edit" data-id="${it.id}" title="${esc(it.title)} — 상세 보기">${esc(it.title)}</button>
+    ${it.important ? '<span class="tv-star" title="중요 작업" aria-label="중요">★</span>' : ''}
+  </div>`;
+}
+
+function tvQuestionWidget(notifModel) {
+  const due = notifModel.due;
+  if (!due.length) return '<div class="tv-empty">확인할 알림이 없어요</div>';
+  if (todayQuestionIndex >= due.length) todayQuestionIndex = 0;
+  if (todayQuestionIndex < 0) todayQuestionIndex = 0;
+  const entry = due[todayQuestionIndex];
+  const qid = entry.id;
+  const choices = (entry.choices || []).slice(0, 3);
+  const primary = entry.primary || bentoQuestionPrimary({ choices });
+  const btns = choices
+    .map((c, i) => {
+      if (i === 0 && primary.isToday) return `<button type="button" class="tv-q-choice tv-q-primary" data-tq-act="confirm" data-qid="${esc(qid)}" title="${esc(c)}">오늘로 확정</button>`;
+      return `<button type="button" class="tv-q-choice${i === 0 ? ' tv-q-primary' : ''}" data-tq-act="answer" data-qid="${esc(qid)}" data-choice="${esc(c)}">${esc(c)}</button>`;
+    })
+    .join('');
+  const taskHtml = entry.itemId
+    ? `<button type="button" class="tv-q-task tv-q-task-link" data-notif-item="${esc(entry.itemId)}" title="노드 캔버스에서 찾아가기">${esc(entry.itemTitle || '알림')}</button>`
+    : `<span class="tv-q-task">${esc(entry.itemTitle || '알림')}</span>`;
+  return `<div class="tv-q" data-tq-id="${esc(qid)}">
+    <div class="tv-q-top">${taskHtml}<span class="tv-q-count" aria-label="질문 ${todayQuestionIndex + 1} / ${due.length}">${todayQuestionIndex + 1} / ${due.length}</span></div>
+    <p class="tv-q-text">${esc(entry.text || '')}</p>
+    ${choices.length ? `<div class="tv-q-choices">${btns}</div>` : ''}
+    <div class="tv-q-custom-row">
+      <button type="button" class="tv-q-link" data-tq-act="custom-toggle" data-qid="${esc(qid)}" aria-expanded="${todayQuestionCustomOpen ? 'true' : 'false'}">직접 입력</button>
+      <span class="tv-q-dot" aria-hidden="true">·</span>
+      <button type="button" class="tv-q-link" data-tq-act="snooze-toggle" data-qid="${esc(qid)}" aria-expanded="${todayQuestionSnoozeOpen ? 'true' : 'false'}">나중에 답하기</button>
+    </div>
+    ${todayQuestionCustomOpen || !choices.length
+      ? `<form class="tv-q-form" data-tq-free="${esc(qid)}"><input type="text" class="tv-q-input" data-tq-input placeholder="답변을 입력하세요" aria-label="직접 답변" autocomplete="off" /><button type="submit" class="tv-q-choice tv-q-primary">답변</button></form>`
+      : ''}
+    ${todayQuestionSnoozeOpen
+      ? `<div class="tv-q-snooze" role="group" aria-label="나중에 답하기">
+          <button type="button" class="tv-q-choice" data-tq-act="snooze" data-qid="${esc(qid)}" data-mode="1h">1시간 뒤</button>
+          <button type="button" class="tv-q-choice" data-tq-act="snooze" data-qid="${esc(qid)}" data-mode="3h">3시간 뒤</button>
+          <button type="button" class="tv-q-choice" data-tq-act="snooze" data-qid="${esc(qid)}" data-mode="tomorrow">내일 오전 9시</button>
+        </div>`
+      : ''}
+  </div>`;
+}
+
+/* ---- 4절 위젯 컴팩트 2열 배치(추가/삭제 없는 고정 4위젯) ---- */
+function defaultTodayLayout() {
+  return {
+    today: { xPct: 0, y: 0, wPct: 49.5, autoH: true },
+    projects: { xPct: 50.5, y: 0, wPct: 49.5, autoH: true },
+    upcoming: { xPct: 0, wPct: 49.5, autoH: true },
+    questions: { xPct: 50.5, wPct: 49.5, autoH: true },
+  };
+}
+function getEffectiveTodayLayout() {
+  const stored = normalizeTodayLayout(store.getState().settings.todayLayout || {});
+  const def = defaultTodayLayout();
+  const out = {};
+  for (const k of T_WIDGET_KEYS) {
+    const b = def[k];
+    const s = stored[k] || {};
+    out[k] = {
+      xPct: Number.isFinite(s.xPct) ? s.xPct : b.xPct,
+      y: Number.isFinite(s.y) ? s.y : Number.isFinite(b.y) ? b.y : null,
+      wPct: Number.isFinite(s.wPct) ? s.wPct : b.wPct,
+      h: Number.isFinite(s.h) ? s.h : null,
+      autoH: Number.isFinite(s.h) ? (s.autoH === true ? true : false) : true,
+    };
+  }
+  return out;
+}
+/**
+ * 컴팩트 2열 패킹: 위젯 4개는 고정이므로 항상 y=0 부터 빈틈없이 쌓는다.
+ *  - 가로 범위가 겹치는 위젯은 바로 위 위젯 아래(T_WIDGET_GAP)에 밀착 → 위젯을 줄이면 아래 위젯이 자동으로 올라온다
+ *  - order(키 배열)가 있으면 그 위→아래 순서를, 없으면 저장된 y → x 순서를 따른다
+ */
+function resolveWidgetOverlaps(list, order) {
+  const rankOf = (it) => {
+    if (Array.isArray(order)) {
+      const i = order.indexOf(it.key);
+      if (i !== -1) return i;
+    }
+    const ry = Number.isFinite(it.rawY) ? it.rawY : 1e9;
+    return 1e6 + ry * 1000 + it.x * 0.01 + T_WIDGET_KEYS.indexOf(it.key) * 0.0001;
+  };
+  const ordered = list.slice().sort((a, b) => rankOf(a) - rankOf(b));
+  const placed = [];
+  for (const it of ordered) {
+    let floor = null;
+    for (const p of placed) {
+      const xOverlap = it.x < p.x + p.w - 1 && it.x + it.w > p.x + 1;
+      if (xOverlap) floor = floor == null ? p.y + p.h : Math.max(floor, p.y + p.h);
+    }
+    it.y = floor == null ? 0 : Math.round(floor + T_WIDGET_GAP);
+    placed.push(it);
+  }
+  return placed;
+}
+function todayWidgetOrder(layout, override) {
+  const eff = Object.assign({}, layout || {}, override || {});
+  return T_WIDGET_KEYS.slice().sort((a, b) => {
+    const ea = eff[a] || {}, eb = eff[b] || {};
+    const ya = Number.isFinite(ea.y) ? ea.y : 1e9, yb = Number.isFinite(eb.y) ? eb.y : 1e9;
+    return (ya - yb) || ((ea.xPct || 0) - (eb.xPct || 0)) || (T_WIDGET_KEYS.indexOf(a) - T_WIDGET_KEYS.indexOf(b));
+  });
+}
+/**
+ * 현재 DOM 의 위젯 크기를 측정해 겹치지 않게 재배치한다.
+ *  - autoH 위젯은 콘텐츠 높이로 자동 조절, 사용자가 지정한 높이는 유지
+ *  - save=true 이면 사용자 조작 결과를 settings.todayLayout 에 저장(1커밋 = Undo 1단계)
+ */
+function layoutTodayWidgets(opts) {
+  const o = opts || {};
+  if (!todayCardsEl || !todayCardsEl.querySelectorAll) return;
+  const els = Array.from(todayCardsEl.querySelectorAll('.tv-widget'));
+  if (!els.length) return;
+  const containerW = Math.max(560, todayCardsEl.clientWidth || 1200);
+  const layout = Object.assign({}, getEffectiveTodayLayout(), o.override || {});
+  const minW = Math.max(240, Math.round(T_WIDGET_MIN_W * (Number(store.getState().settings.uiFontScale) || 1)));
+  const items = [];
+  for (const el of els) {
+    const key = el.dataset.widget;
+    const l = layout[key] || {};
+    const xPct = Number.isFinite(l.xPct) ? l.xPct : 0;
+    const wPct = Number.isFinite(l.wPct) ? l.wPct : 49;
+    const w = Math.max(minW, Math.min(containerW, Math.round((wPct / 100) * containerW)));
+    const x = Math.max(0, Math.min(containerW - w, Math.round((xPct / 100) * containerW)));
+    let h;
+    let autoH = l.autoH !== false && !(Number.isFinite(l.h) && l.autoH === false);
+    if (o.dragState && o.dragState.key === key) {
+      h = o.dragState.h;
+      autoH = false;
+    } else if (autoH) {
+      // 자연 높이 측정: 높이 제한 해제 후 측정
+      el.style.height = 'auto';
+      el.classList.add('is-autoh');
+      const body = el.querySelector('.tv-w-body');
+      const head = el.querySelector('.tv-w-head');
+      const extra = el.querySelector('.tv-quick-form');
+      h = Math.max(T_WIDGET_MIN_H, Math.round((body ? body.scrollHeight : 0) + (head ? head.offsetHeight : 44) + (extra ? extra.offsetHeight : 0) + 2));
+    } else {
+      h = Math.max(T_WIDGET_MIN_H, Math.round(Number(l.h) || 260));
+    }
+    items.push({ key, x, rawY: Number.isFinite(l.y) ? Math.round(l.y) : null, y: Number.isFinite(l.y) ? Math.round(l.y) : null, w, h, autoH, el });
+  }
+  const resolved = resolveWidgetOverlaps(items, o.order);
+  let maxBottom = 0;
+  for (const it of resolved) {
+    it.el.style.left = it.x + 'px';
+    it.el.style.top = it.y + 'px';
+    it.el.style.width = it.w + 'px';
+    if (it.autoH) {
+      it.el.classList.add('is-autoh');
+      it.el.style.height = 'auto';
+      // 높이는 CSS min-height/콘텐츠에 맡기고 겹침 계산은 측정값(it.h) 사용
+    } else {
+      it.el.classList.remove('is-autoh');
+      it.el.style.height = it.h + 'px';
+    }
+    maxBottom = Math.max(maxBottom, it.y + it.h);
+  }
+  todayCardsEl.style.minHeight = Math.max(200, maxBottom + 8) + 'px';
+  const effective = {};
+  const override = o.override || {};
+  for (const it of resolved) {
+    effective[it.key] = { xPct: Math.round((it.x / containerW) * 10000) / 100, y: it.y, wPct: Math.round((it.w / containerW) * 10000) / 100, h: it.autoH ? null : it.h, autoH: it.autoH };
+  }
+  // 저장 시 autoH 위젯은 h=null 로 둔다(다음 렌더에서 콘텐츠에 맞춰 자동)
+  todayEffectiveLayout = effective;
+  if (o.save) {
+    const toSave = {};
+    for (const it of resolved) {
+      const base = Object.assign({}, override[it.key] || {}, { xPct: effective[it.key].xPct, y: effective[it.key].y, wPct: effective[it.key].wPct, autoH: effective[it.key].autoH });
+      if (effective[it.key].h != null) base.h = effective[it.key].h;
+      else delete base.h;
+      toSave[it.key] = base;
+    }
+    store.setTodayLayout(toSave, { label: o.label || '위젯 배치 변경' });
+  }
+}
+
+function renderToday() {
+  if (!todayKpisEl || !todayCardsEl) return;
+  if (widgetDrag && widgetDrag.active) return; // 위젯 드래그/리사이즈 중 재렌더 보류
+  const st = store.getState();
+  const model = buildBentoModel(st, store.today(), store.now());
+  const notifModel = buildNotificationModel(st, store.today(), store.now());
+  const k = model.kpi;
+  const today = store.today();
+
+  // ---- 상단 날짜 ----
+  if (todayDateEl) todayDateEl.textContent = tvDateHeading(today);
+
+  // ---- 가로형 요약 스트립 (4종 통합 · 숫자 32px/700) ----
+  todayKpisEl.innerHTML = `
+    <button type="button" class="tv-sum-item" data-kpi="today" title="오늘 할 일만 보기 필터">
+      <span class="tv-sum-num">${k.today}</span>
+      <span class="tv-sum-label">오늘 할 일</span>
+    </button>
+    <button type="button" class="tv-sum-item" data-kpi="overdue" title="기한 초과 작업만 보기 필터">
+      <span class="tv-sum-num${k.overdue ? ' is-overdue' : ''}">${k.overdue}</span>
+      <span class="tv-sum-label">기한 초과 작업</span>
+    </button>
+    <button type="button" class="tv-sum-item" data-kpi="projects" title="진행 중 프로젝트 보기">
+      <span class="tv-sum-num">${k.projects}</span>
+      <span class="tv-sum-label">진행 중 프로젝트</span>
+    </button>
+    <div class="tv-sum-item tv-sum-static" data-kpi="completion" title="오늘 완료율">
+      <span class="tv-sum-num">${k.completionPct}%</span>
+      <span class="tv-sum-label">오늘 완료율 <small>${k.todayDone}/${k.todayTotal} 완료</small></span>
+    </div>`;
+
+  // ---- 위젯 4종 ----
+  const quickPlaceholder = (key) => TODAY_QUICK_PLACEHOLDER[key] || '';
+  const headTools = (key) => {
+    const quickable = key === 'today' || key === 'projects' || key === 'upcoming';
+    return `${quickable ? `<button type="button" class="tv-w-add" data-tv-quick-add="${key}" aria-label="${esc(T_WIDGET_LABEL[key])}에 추가" title="추가" aria-expanded="${todayQuickAdd && todayQuickAdd.card === key ? 'true' : 'false'}">＋</button>` : ''}`;
+  };
+  const quickForm = (key) =>
+    todayQuickAdd && todayQuickAdd.card === key
+      ? `<form class="tv-quick-form" data-tv-quick-form="${key}" autocomplete="off">
+          <input type="text" class="tv-quick-input" data-tv-quick-input="${key}" value="${esc(todayQuickAdd.draft || '')}" placeholder="${esc(quickPlaceholder(key))}" aria-label="${esc(T_WIDGET_LABEL[key])} 빠른 추가 입력" />
+          <button type="submit" class="tv-quick-submit" title="추가 (Enter)">추가</button>
+          <button type="button" class="tv-quick-cancel" data-tv-quick-cancel="${key}" title="취소 (Esc)" aria-label="취소">✕</button>
+        </form>`
+      : '';
+  const handles = (key) =>
+    `<div class="tv-w-resize tv-w-resize-e" data-tv-resize="${key}" data-dir="e" role="separator" aria-orientation="vertical" aria-label="위젯 가로 크기 조절" title="드래그해서 가로 크기 조절"></div>` +
+    `<div class="tv-w-resize tv-w-resize-s" data-tv-resize="${key}" data-dir="s" role="separator" aria-orientation="horizontal" aria-label="위젯 세로 크기 조절" title="드래그해서 세로 크기 조절 · 더블클릭하면 내용에 맞춤"></div>` +
+    `<div class="tv-w-resize tv-w-resize-se" data-tv-resize="${key}" data-dir="se" aria-label="위젯 가로·세로 크기 조절" title="드래그해서 가로·세로 함께 조절"></div>`;
+
+  // 1) 오늘 할 일
+  const todayRows = model.focus.map((r) => tvTodayRow(r));
+  const todayHtml = `<article class="tv-widget tv-w-today" data-widget="today" aria-label="오늘 할 일">
+    <header class="tv-w-head" data-tv-drag="today">
+      <h2 class="tv-w-title">오늘 할 일</h2>
+      <span class="tv-w-count">${model.counts.focus}</span>
+      <span class="tv-w-tools">${headTools('today')}</span>
+    </header>
+    ${quickForm('today')}
+    <div class="tv-w-body">${todayRows.length ? todayRows.join('') : '<div class="tv-empty">오늘 처리할 일이 없어요. 여유로운 하루네요.</div>'}</div>
+    ${handles('today')}
+  </article>`;
+
+  // 2) 진행 중 프로젝트
+  const projectRows = model.projects.map((p) => {
+    const key = 'p:' + p.item.id;
+    const prev = bentoPrevPct.has(key) ? bentoPrevPct.get(key) : 0;
+    return tvProjectRow(p, prev);
+  });
+  const projectsHtml = `<article class="tv-widget tv-w-projects" data-widget="projects" aria-label="진행 중 프로젝트">
+    <header class="tv-w-head" data-tv-drag="projects">
+      <h2 class="tv-w-title">진행 중 프로젝트</h2>
+      <span class="tv-w-count">${model.counts.projects}</span>
+      <span class="tv-w-tools">${headTools('projects')}</span>
+    </header>
+    ${quickForm('projects')}
+    <div class="tv-w-body">${projectRows.length ? projectRows.join('') : '<div class="tv-empty">진행 중인 프로젝트가 없어요.</div>'}</div>
+    ${handles('projects')}
+  </article>`;
+
+  // 3) 다가오는 일정 (날짜별 그룹)
+  const upcomingCount = model.upcoming.length + model.shopping.length + model.notes.length;
+  const upcomingHtml = `<article class="tv-widget tv-w-upcoming" data-widget="upcoming" aria-label="다가오는 일정">
+    <header class="tv-w-head" data-tv-drag="upcoming">
+      <h2 class="tv-w-title">다가오는 일정</h2>
+      <span class="tv-w-count">${upcomingCount}</span>
+      <span class="tv-w-tools">${headTools('upcoming')}</span>
+    </header>
+    ${quickForm('upcoming')}
+    <div class="tv-w-body tv-up-body">${tvUpcomingSection(model, st, today)}</div>
+    ${handles('upcoming')}
+  </article>`;
+
+  // 4) 확인 필요 (한 번에 1개 질문 · 순서/전체 수 · 최대 3선택지 · 직접 입력 · 나중에 답하기)
+  const questionsHtml = `<article class="tv-widget tv-w-questions" data-widget="questions" aria-label="확인 필요">
+    <header class="tv-w-head" data-tv-drag="questions">
+      <h2 class="tv-w-title">확인 필요</h2>
+      <span class="tv-w-count">${notifModel.counts.due}</span>
+      <span class="tv-w-tools"></span>
+    </header>
+    <div class="tv-w-body tv-q-body">${tvQuestionWidget(notifModel)}</div>
+    ${handles('questions')}
+  </article>`;
+
+  todayCardsEl.innerHTML = (todayHtml + projectsHtml + upcomingHtml + questionsHtml);
+  const applyLayoutNow = () => {
+    if (todayQuickAdd && todayCardsEl.querySelector) {
+      const qinp = todayCardsEl.querySelector('[data-tv-quick-input]');
+      if (qinp && qinp.focus) qinp.focus();
+    }
+    layoutTodayWidgets();
+    const bars = todayCardsEl.querySelectorAll ? todayCardsEl.querySelectorAll('[data-tv-bar]') : [];
+    for (let i = 0; i < bars.length; i += 1) {
+      const b = bars[i];
+      const pct = Number(b.dataset.pct != null ? b.dataset.pct : b.style.width.replace('%', '') || 0);
+      b.style.width = pct + '%';
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(applyLayoutNow);
+  else applyLayoutNow();
+}
+
+/* ---- 4절 위젯 헤더 드래그 이동 · 측면/하단/모서리 리사이즈 · 하단 핸들 더블클릭 자동 맞춤 ---- */
+let widgetDrag = null;
+const bentoPrevPct = new Map();
+
+function tvWidgetFromEvent(e, sel) {
+  const t = e.target;
+  if (!t || !t.closest) return null;
+  const el = t.closest(sel);
+  if (!el) return null;
+  return el.closest('.tv-widget');
+}
+function clearWidgetDropTargets() {
+  if (!todayCardsEl || !todayCardsEl.querySelectorAll) return;
+  todayCardsEl.querySelectorAll('.tv-widget.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+}
+function widgetDropTargetAt(d, clientX, clientY) {
+  if (!d || !d.dropRects) return null;
+  for (const dr of d.dropRects) {
+    const r = dr.rect;
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) return dr.key;
+  }
+  return null;
+}
+/** 리사이즈 중 실시간 컴팩트: 드래그 중인 위젯의 현재 크기로 아래/겹치는 위젯을 빈틈없이 밀착시킨다(저장 없음) */
+function previewWidgetCompact(d) {
+  if (!d || d.dir === 'move') return;
+  const override = {};
+  override[d.key] = {
+    xPct: Math.round((d.cur.x / d.containerW) * 10000) / 100,
+    y: Math.round(d.startTop),
+    wPct: Math.round((d.cur.w / d.containerW) * 10000) / 100,
+    h: Math.round(d.cur.h),
+    autoH: false,
+  };
+  layoutTodayWidgets({ override });
+}
+todayCardsEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+  const handleEl = e.target && e.target.closest ? e.target.closest('[data-tv-resize]') : null;
+  const headEl = !handleEl && e.target && e.target.closest ? e.target.closest('[data-tv-drag]') : null;
+  if (!handleEl && !headEl) return;
+  if (headEl && e.target.closest('button, input, select, textarea, a, form')) return;
+  const card = (handleEl || headEl).closest('.tv-widget');
+  if (!card) return;
+  const key = card.dataset.widget;
+  const dir = handleEl ? handleEl.dataset.dir : 'move';
+  const containerW = Math.max(560, todayCardsEl.clientWidth || 1200);
+  const rect = card.getBoundingClientRect();
+  const parentRect = todayCardsEl.getBoundingClientRect();
+  const left = rect.left - parentRect.left;
+  const top = rect.top - parentRect.top;
+  const dropRects = Array.from(todayCardsEl.querySelectorAll('.tv-widget'))
+    .filter((el) => el !== card)
+    .map((el) => ({ key: el.dataset.widget, rect: el.getBoundingClientRect(), top: el.getBoundingClientRect().top - parentRect.top, height: el.getBoundingClientRect().height }));
+  e.preventDefault();
+  e.stopPropagation();
+  widgetDrag = {
+    key,
+    dir,
+    card,
+    pointerId: e.pointerId,
+    active: false,
+    moved: false,
+    startX: e.clientX,
+    startY: e.clientY,
+    lastX: e.clientX,
+    lastY: e.clientY,
+    startLeft: left,
+    startTop: top,
+    startW: rect.width,
+    startH: rect.height,
+    containerW,
+    containerRect: parentRect,
+    dropRects,
+    hoverTarget: null,
+    cur: { x: left, y: top, w: rect.width, h: rect.height, autoH: false },
+  };
+  document.body.classList.add('tv-widget-dragging');
+  try {
+    if (handleEl && handleEl.setPointerCapture && e.pointerId !== undefined) handleEl.setPointerCapture(e.pointerId);
+    else if (headEl && headEl.setPointerCapture && e.pointerId !== undefined) headEl.setPointerCapture(e.pointerId);
+  } catch (err) {
+    /* 무시 */
+  }
+});
+window.addEventListener('pointermove', (e) => {
+  const d = widgetDrag;
+  if (!d) return;
+  if (e.pointerId !== undefined && d.pointerId !== undefined && e.pointerId !== d.pointerId) return;
+  const dx = e.clientX - d.startX;
+  const dy = e.clientY - d.startY;
+  if (!d.active) {
+    if (Math.hypot(dx, dy) < 3) return;
+    d.active = true;
+    d.moved = true;
+    d.card.classList.add('is-dragging-widget');
+  }
+  d.lastX = e.clientX;
+  d.lastY = e.clientY;
+  const minW = Math.max(240, Math.round(T_WIDGET_MIN_W * (Number(store.getState().settings.uiFontScale) || 1)));
+  let { x, y, w, h } = d.cur;
+  if (d.dir === 'move') {
+    // 시각적 드래그 고스트만 따라오게 하고, 실제 배치는 드롭 위치에 스왑·재정렬로 스냅한다.
+    x = Math.max(0, Math.min(d.containerW - d.startW, Math.round(d.startLeft + dx)));
+    y = Math.max(0, Math.round(d.startTop + dy));
+    w = d.startW;
+    h = d.startH;
+    d.card.style.left = x + 'px';
+    d.card.style.top = y + 'px';
+    const target = widgetDropTargetAt(d, e.clientX, e.clientY);
+    if (d.hoverTarget !== target) {
+      d.hoverTarget = target;
+      clearWidgetDropTargets();
+      if (target) {
+        const el = todayCardsEl.querySelector(`.tv-widget[data-widget="${target}"]`);
+        if (el) el.classList.add('is-drop-target');
+      }
+    }
+  } else {
+    if (d.dir === 'e' || d.dir === 'se') w = Math.max(minW, Math.min(d.containerW - d.startLeft, Math.round(d.startW + dx)));
+    if (d.dir === 's' || d.dir === 'se') h = Math.max(T_WIDGET_MIN_H, Math.round(d.startH + dy));
+    x = d.startLeft;
+    y = d.startTop;
+    d.card.style.width = w + 'px';
+    if (d.dir === 's' || d.dir === 'se') {
+      d.card.classList.remove('is-autoh');
+      d.card.style.height = h + 'px';
+    }
+  }
+  d.cur = { x, y, w, h, autoH: false };
+  // 리사이즈 중에도 같은/겹치는 열의 아래 위젯이 빈 공간 없이 위쪽부터 밀착한다.
+  previewWidgetCompact(d);
+});
+function finishWidgetDrag(cancelled) {
+  const d = widgetDrag;
+  if (!d) return;
+  widgetDrag = null;
+  document.body.classList.remove('tv-widget-dragging');
+  if (d.card) d.card.classList.remove('is-dragging-widget');
+  clearWidgetDropTargets();
+  if (!d.active || cancelled) {
+    renderToday();
+    return;
+  }
+  const containerW = d.containerW;
+  const eff = getEffectiveTodayLayout();
+  const liveEff = todayEffectiveLayout || eff;
+  const order = todayWidgetOrder(liveEff);
+  const override = {};
+  if (d.dir === 'move') {
+    // 고정 4위젯 컴팩트 그리드: 임의 좌표에 붕 띄우지 않고 다른 위젯/열에 놓으면 자리(열·순서)를 스왑·재정렬한다.
+    const key = d.key;
+    const targetKey = widgetDropTargetAt(d, d.lastX, d.lastY);
+    if (targetKey && targetKey !== key) {
+      const ka = eff[key] || {}, kb = eff[targetKey] || {};
+      const def = defaultTodayLayout();
+      override[key] = Object.assign({}, ka, {
+        xPct: Number.isFinite(kb.xPct) ? kb.xPct : def[targetKey].xPct,
+        wPct: Number.isFinite(kb.wPct) ? kb.wPct : def[targetKey].wPct,
+      });
+      override[targetKey] = Object.assign({}, kb, {
+        xPct: Number.isFinite(ka.xPct) ? ka.xPct : def[key].xPct,
+        wPct: Number.isFinite(ka.wPct) ? ka.wPct : def[key].wPct,
+      });
+      delete override[key].y;
+      delete override[targetKey].y;
+      const ia = order.indexOf(key), ib = order.indexOf(targetKey);
+      if (ia !== -1 && ib !== -1) { order[ia] = targetKey; order[ib] = key; }
+      layoutTodayWidgets({ save: true, override, order, label: '위젯 순서 변경' });
+      toast('위젯 위치를 바꿨어요.');
+      return;
+    }
+    // 위젯 밖(빈 영역·반대편 열)에 드롭 → 포인터가 놓인 열로 옮기고 세로 위치에 맞춰 끼워 넣는다.
+    const cr = d.containerRect || todayCardsEl.getBoundingClientRect();
+    const relX = d.lastX - cr.left;
+    const relY = d.lastY - cr.top;
+    const xVals = T_WIDGET_KEYS.map((k) => (Number.isFinite(eff[k] && eff[k].xPct) ? eff[k].xPct : 0));
+    const leftX = Math.min.apply(null, xVals);
+    const rightX = Math.max.apply(null, xVals);
+    const colX = relX < containerW / 2 ? leftX : rightX;
+    const insertY = Math.max(0, relY - d.startH / 2);
+    const others = order.filter((k) => k !== key);
+    const nextOrder = [];
+    let inserted = false;
+    for (const k of others) {
+      const dr = (d.dropRects || []).find((x) => x.key === k);
+      const cy = dr ? dr.top + dr.height / 2 : 0;
+      if (!inserted && insertY < cy) { nextOrder.push(key); inserted = true; }
+      nextOrder.push(k);
+    }
+    if (!inserted) nextOrder.push(key);
+    const curX = Number.isFinite(eff[key] && eff[key].xPct) ? eff[key].xPct : 0;
+    const changed = Math.abs(curX - colX) > 0.5 || nextOrder.join(',') !== order.join(',');
+    if (!changed) { renderToday(); return; }
+    override[key] = Object.assign({}, eff[key], { xPct: colX });
+    delete override[key].y;
+    layoutTodayWidgets({ save: true, override, order: nextOrder, label: '위젯 순서 변경' });
+    toast('위젯 위치를 바꿨어요.');
+    return;
+  }
+  // 리사이즈(e/s/se): 크기 저장 + 같은/겹치는 열의 아래 위젯은 컴팩트 배치로 자동 밀착(빈 공간 없음)
+  override[d.key] = {
+    xPct: Math.round((d.cur.x / containerW) * 10000) / 100,
+    y: Math.round(d.cur.y),
+    wPct: Math.round((d.cur.w / containerW) * 10000) / 100,
+    h: Math.round(d.cur.h),
+    autoH: false,
+  };
+  const card = d.card;
+  card.style.left = d.cur.x + 'px';
+  card.style.top = d.cur.y + 'px';
+  card.style.width = d.cur.w + 'px';
+  card.classList.remove('is-autoh');
+  card.style.height = override[d.key].h + 'px';
+  layoutTodayWidgets({ save: true, override, label: '위젯 크기 변경' });
+  toast('위젯 크기를 저장했어요.');
+}
+window.addEventListener('pointerup', (e) => {
+  if (!widgetDrag) return;
+  if (e.pointerId !== undefined && widgetDrag.pointerId !== undefined && e.pointerId !== widgetDrag.pointerId) return;
+  finishWidgetDrag(false);
+});
+window.addEventListener('pointercancel', () => {
+  if (widgetDrag) finishWidgetDrag(true);
+});
+todayCardsEl.addEventListener('dblclick', (e) => {
+  const sHandle = e.target && e.target.closest ? e.target.closest('.tv-w-resize-s') : null;
+  if (!sHandle) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const card = sHandle.closest('.tv-widget');
+  const key = card.dataset.widget;
+  const override = {};
+  override[key] = Object.assign({}, getEffectiveTodayLayout()[key], { autoH: true, h: null });
+  delete override[key].h;
+  card.classList.add('is-autoh');
+  card.style.height = 'auto';
+  layoutTodayWidgets({ save: true, override, label: '위젯 높이 자동 맞춤' });
+  toast('위젯 높이를 내용에 맞췄어요.');
+});
+
+todayViewEl.addEventListener('click', (e) => {
+  const quickAddBtn = e.target.closest('[data-tv-quick-add]');
+  if (quickAddBtn) {
+    const key = quickAddBtn.dataset.tvQuickAdd;
+    todayQuickAdd = todayQuickAdd && todayQuickAdd.card === key ? null : { card: key, draft: '' };
+    renderToday();
+    return;
+  }
+  const quickCancel = e.target.closest('[data-tv-quick-cancel]');
+  if (quickCancel) {
+    todayQuickAdd = null;
+    renderToday();
+    return;
+  }
+  // 알림 관련 작업 클릭 → Focus Navigation
+  const notifItem = e.target.closest('[data-notif-item]');
+  if (notifItem) {
+    openItemOnCanvas(notifItem.dataset.notifItem);
+    return;
+  }
+  // 확인 필요 위젯 동작
+  const tq = e.target.closest('[data-tq-act]');
+  if (tq) {
+    const act = tq.dataset.tqAct;
+    const qid = tq.dataset.qid;
+    if (act === 'custom-toggle') {
+      todayQuestionCustomOpen = !todayQuestionCustomOpen;
+      renderToday();
+      const inp = todayCardsEl.querySelector('[data-tq-input]');
+      if (inp && inp.focus) inp.focus();
+      return;
+    }
+    if (act === 'snooze-toggle') {
+      todayQuestionSnoozeOpen = !todayQuestionSnoozeOpen;
+      renderToday();
+      return;
+    }
+    if (act === 'snooze') {
+      const mode = tq.dataset.mode;
+      todayQuestionSnoozeOpen = false;
+      store.snoozeQuestion(qid, mode);
+      const label = { '1h': '1시간 뒤', '3h': '3시간 뒤', tomorrow: '내일 오전 9시' }[mode] || mode;
+      toast(`나중에 다시 알려드릴게요 — ${label}`);
+      renderToday();
+      return;
+    }
+    if (act === 'answer' || act === 'confirm') {
+      const q0 = store.getState().questions.find((x) => x.id === qid);
+      const choice = act === 'confirm' ? null : tq.dataset.choice;
+      const res = choice == null ? store.confirmQuestionToday(qid) : (store.answerQuestion(qid, choice), { ok: true });
+      todayQuestionCustomOpen = false;
+      todayQuestionSnoozeOpen = false;
+      if (res && res.ok === false) toast(res.reason || '반영하지 못했어요.', 'warn');
+      else {
+        const linked = q0 && q0.linkedItemId && store.getState().items[q0.linkedItemId];
+        toast(linked ? `‘${linked.title}’에 반영했어요.` : '답변을 저장했어요.', 'success', {
+          actionLabel: '되돌리기',
+          onAction: () => {
+            store.undo();
+            renderToday();
+          },
+        });
+      }
+      return;
+    }
+  }
+  const kpi = e.target.closest('[data-kpi]');
+  if (kpi) {
+    const kind = kpi.dataset.kpi;
+    if (kind === 'completion') return;
+    const summary = kind === 'overdue' ? 'overdue' : kind === 'projects' ? 'projects' : 'today';
+    const cur = store.getState().settings.activeFilter;
+    if (!(cur && cur.kind === 'summary' && cur.summary === summary)) {
+      store.setSetting('activeFilter', { kind: 'summary', summary, label: SUMMARY_LABEL[summary] || '요약' });
+    }
+    leftScroll.scrollTop = 0;
+    store.setSetting('pcView', 'canvas');
+    toast(`‘${SUMMARY_LABEL[summary] || '요약'}’ 필터를 노드 캔버스 목록에 적용했어요.`);
+    return;
+  }
+  const act = e.target.closest('[data-tv-act]');
+  if (!act) return;
+  const kind = act.dataset.tvAct;
+  const id = act.dataset.id;
+  if (kind === 'complete') bentoComplete(id);
+  else if (kind === 'project') openItemOnCanvas(id);
+  else if (kind === 'edit' || kind === 'note') openInlineEditor(id, 'today');
+});
+
+$('#view-today').addEventListener('click', () => setPcView('today'));
+$('#view-canvas').addEventListener('click', () => setPcView('canvas'));
+
+todayViewEl.addEventListener('submit', (e) => {
+  const form = e.target && e.target.closest ? e.target.closest('[data-tq-free]') : null;
+  if (form) {
+    e.preventDefault();
+    const qid = form.dataset.tqFree;
+    const inp = form.querySelector('[data-tq-input]');
+    const val = inp ? inp.value.trim() : '';
+    if (!val) return;
+    store.answerQuestion(qid, val);
+    todayQuestionCustomOpen = false;
+    toast('답변을 저장했어요.', 'success', {
+      actionLabel: '되돌리기',
+      onAction: () => {
+        store.undo();
+        renderToday();
+      },
+    });
+    renderToday();
+    return;
+  }
+  const qform = e.target && e.target.closest ? e.target.closest('[data-tv-quick-form]') : null;
+  if (!qform) return;
+  e.preventDefault();
+  const key = qform.dataset.tvQuickForm;
+  const inp = qform.querySelector('[data-tv-quick-input]');
+  const val = inp ? inp.value.trim() : '';
+  if (!val) {
+    if (inp) inp.focus();
+    return;
+  }
+  todayQuickAdd = null;
+  quickAddFromCard(key, val);
+  renderToday();
+});
+todayViewEl.addEventListener('input', (e) => {
+  const inp = e.target && e.target.closest ? e.target.closest('[data-tv-quick-input]') : null;
+  if (inp && todayQuickAdd) todayQuickAdd.draft = inp.value;
+});
+todayViewEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const form = e.target && e.target.closest ? e.target.closest('[data-tv-quick-form]') : null;
+  if (form) {
+    e.preventDefault();
+    e.stopPropagation();
+    todayQuickAdd = null;
+    renderToday();
+    return;
+  }
+  if (todayScreenPop && !todayScreenPop.hidden) {
+    todayScreenPop.hidden = true;
+    if (todayScreenBtn) todayScreenBtn.setAttribute('aria-expanded', 'false');
+  }
+});
+
+// 화면 설정 팝오버 (글자 크기 · 위젯 배치 초기화)
+if (todayScreenBtn && todayScreenPop) {
+  todayScreenBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    todayScreenPop.hidden = !todayScreenPop.hidden;
+    todayScreenBtn.setAttribute('aria-expanded', todayScreenPop.hidden ? 'false' : 'true');
+    applyUiFontScaleButtons();
+  });
+  todayScreenPop.addEventListener('click', (e) => e.stopPropagation());
+}
+document.addEventListener('click', (e) => {
+  if (!todayScreenPop || todayScreenPop.hidden) return;
+  if (e.target && e.target.closest && (e.target.closest('#today-screen-settings') || e.target.closest('#today-screen-settings-btn'))) return;
+  todayScreenPop.hidden = true;
+  if (todayScreenBtn) todayScreenBtn.setAttribute('aria-expanded', 'false');
+});
+const todayLayoutResetBtn = $('#today-layout-reset');
+if (todayLayoutResetBtn) {
+  todayLayoutResetBtn.addEventListener('click', () => {
+    store.setTodayLayout({}, { label: '위젯 배치 초기화' });
+    if (todayScreenPop) todayScreenPop.hidden = true;
+    toast('위젯 배치를 기본값으로 되돌렸어요.');
+    renderToday();
+  });
+}
+
+/* ----------------------------------------------------------------------------
+   P0 항목 속성 인라인 편집 (리스트 행 · 캔버스 노드 · 모바일 공용)
+   카테고리 / 상태 / 마감일(dueAt, 단일 날짜) / 중요(important)
+   -------------------------------------------------------------------------- */
+
+const inlineEditorEl = $('#inline-editor');
+let inlineEditor = null; // { itemId, source: 'row'|'node'|'mobile', nodeId, rect }
+
+function fillInlineEditorOptions() {
+  $('#ie-category').innerHTML = Object.keys(CATEGORY_LABEL)
+    .map((k) => `<option value="${k}">${esc(CATEGORY_LABEL[k])}</option>`)
+    .join('');
+  $('#ie-status').innerHTML = Object.keys(STATUS_LABEL)
+    .map((k) => `<option value="${k}">${esc(STATUS_LABEL[k])}</option>`)
+    .join('');
+}
+
+function findInlineAnchorEl(ed) {
+  if (!ed) return null;
+  if (ed.source === 'node' && ed.nodeId) return document.querySelector(`#node-layer .node[data-node-id="${ed.nodeId}"]`);
+  if (ed.source === 'mobile') return document.querySelector(`#mobile-frame .m-row[data-m-item="${ed.itemId}"]`);
+  return document.querySelector(`#left-scroll .row[data-item-id="${ed.itemId}"]`);
+}
+
+function captureAnchorRect(ed) {
+  const anchor = findInlineAnchorEl(ed);
+  if (anchor && anchor.getBoundingClientRect) {
+    const r = anchor.getBoundingClientRect();
+    if (r && (r.width || r.height)) return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  }
+  return null;
+}
+
+function positionInlineEditor() {
+  if(!inlineEditor)return;
+  const mobileMode=document.body.classList.contains('mobile-mode');
+  const todayMode=document.body.classList.contains('today-mode');
+  const floating=mobileMode||todayMode;
+  if(floating && inlineEditorEl.parentElement!==document.body) document.body.appendChild(inlineEditorEl);
+  else if(!floating && inlineEditorEl.parentElement!==workspaceEl) workspaceEl.appendChild(inlineEditorEl);
+  inlineEditorEl.classList.toggle('mobile-sheet', mobileMode);
+  inlineEditorEl.classList.toggle('today-sheet', todayMode);
+  inlineEditorEl.classList.toggle('is-docked', !floating);
+  // 18-2절: 상세 패널 너비 직접 조절 + 자동 저장(사용자별 · 계정 동기화)
+  const w = Math.max(300, Math.min(640, Math.round(Number(store.getState().settings.detailPanelWidth) || 380)));
+  inlineEditorEl.style.width = w + 'px';
+  document.documentElement.style.setProperty('--detail-w', w + 'px');
+  document.documentElement.classList.toggle('detail-open', !inlineEditorEl.hidden && !floating);
+  inlineEditorEl.style.left='';
+  inlineEditorEl.style.top='';
+}
+
+function refreshInlineEditor() {
+  if (!inlineEditor) return;
+  const it = store.getState().items[inlineEditor.itemId];
+  if (!it) {
+    closeInlineEditor();
+    return;
+  }
+  $('#ie-title').textContent = it.title;
+  const cat = $('#ie-category');
+  const status = $('#ie-status');
+  const due = $('#ie-due');
+  const important = $('#ie-important');
+  const titleInput = $('#ie-title-input');
+  const noteInput = $('#ie-note');
+  const focused = document.activeElement;
+  // 입력 중인 필드는 사용자가 타이핑한 내용을 덮어쓰지 않는다
+  if (titleInput && focused !== titleInput) titleInput.value = it.title;
+  if (noteInput && focused !== noteInput) noteInput.value = it.memo || '';
+  cat.value = it.category;
+  status.value = it.status;
+  due.value = effectiveDueAt(it) || '';
+  important.checked = !!it.important;
+  const states=[['todo','시작 전'],['progress','진행 중'],['hold','보류'],['done','완료']];
+  const mapped=it.status==='optional'?'hold':it.status;
+  $('#ie-status-options').innerHTML=states.map(([v,l])=>`<button type="button" data-ie-status="${v}" aria-pressed="${mapped===v}">${l}</button>`).join('');
+  const pr=it.priority||(it.important?'high':'normal');
+  $('#ie-priority-options').innerHTML=[['low','낮음'],['normal','보통'],['high','높음']].map(([v,l])=>`<button type="button" data-ie-priority="${v}" aria-pressed="${pr===v}">${l}</button>`).join('');
+  const children=getChildrenIds(store.getState(),it.id).map(id=>store.getState().items[id]).filter(Boolean);
+  $('#ie-children').innerHTML=children.map(c=>`<div class="ie-child"><button type="button" data-ie-child="${c.id}" aria-pressed="${c.status==='done'}"><span class="mini-check">${c.status==='done'?'✓':''}</span><span>${esc(c.title)}</span></button></div>`).join('');
+
+  positionInlineEditor();
+}
+
+function openInlineEditor(itemId, source, nodeId) {
+  const it = store.getState().items[itemId];
+  if (!it) return;
+  const ed = { itemId, source: source || 'row', nodeId: nodeId || null, rect: null };
+  ed.rect = captureAnchorRect(ed);
+  inlineEditor = ed;
+  inlineEditorEl.hidden = false;
+  refreshInlineEditor();
+  canvas.render();
+}
+
+function closeInlineEditor() {
+  inlineEditor = null;
+  inlineEditorEl.hidden = true;
+  document.documentElement.classList.remove('detail-open');
+  canvas.render();
+}
+
+function applyInlinePatch(patch, label, toastMessage) {
+  if (!inlineEditor) return;
+  const id = inlineEditor.itemId;
+  const res = store.updateItemProperties(id, patch, { label });
+  if (!res || !res.ok) {
+    toast((res && res.reason) || '변경하지 못했어요.', 'warn');
+    refreshInlineEditor();
+    return;
+  }
+  if (res.changed) {
+    toast(toastMessage || '변경했어요.', 'success', {
+      actionLabel: '실행 취소',
+      onAction: () => {
+        store.undo();
+        toast('방금 변경을 되돌렸어요.');
+      },
+    });
+  }
+  refreshInlineEditor();
+}
+
+$('#ie-add-child').addEventListener('submit',e=>{
+  e.preventDefault(); if(!inlineEditor)return; const field=$('#ie-child-title'); const title=field.value.trim(); if(!title)return;
+  const parentId=inlineEditor.itemId;
+  store.beginBatch('하위 할 일 추가');
+  const r=store.addSubtask(parentId,title);
+  if(r.ok){const pn=Object.values(store.getState().canvas.nodes).find(n=>n.itemId===parentId);if(pn){const pos=computeBranchNodePosition(store.getState(),pn.id);store.placeOnCanvas(r.item.id,pos.x,pos.y);}}
+  store.endBatch();field.value='';field.focus();
+});
+inlineEditorEl.addEventListener('click', (e) => {
+  const statusBtn=e.target.closest('[data-ie-status]');
+  if(statusBtn){
+    const v=statusBtn.dataset.ieStatus; const it=store.getState().items[inlineEditor?.itemId];
+    if(!it)return;
+    const p=getProgress(store.getState(),it.id);
+    if(v==='done'&&it.status!=='done'&&p.hasChildren&&p.done<p.total){requestToggle(it.id);return;}
+    applyInlinePatch({status:v},'상태 변경');return;
+  }
+  const priorityBtn=e.target.closest('[data-ie-priority]');
+  if(priorityBtn){applyInlinePatch({priority:priorityBtn.dataset.iePriority},'중요도 변경');return;}
+  const child=e.target.closest('[data-ie-child]');if(child){requestToggle(child.dataset.ieChild);return;}
+
+  if (e.target.closest('#ie-close')) {
+    closeInlineEditor();
+    return;
+  }
+  if (e.target.closest('#ie-due-clear')) {
+    applyInlinePatch({ dueAt: null, scheduledAt: null }, '마감일 변경', '마감일을 지웠어요.');
+  }
+});
+
+inlineEditorEl.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!inlineEditor || !t || !t.id) return;
+  if (t.id === 'ie-title-input') {
+    const val = String(t.value || '').trim();
+    if (!val) {
+      toast('제목은 비워 둘 수 없어요.', 'warn');
+      refreshInlineEditor();
+      return;
+    }
+    applyInlinePatch({ title: val }, '제목 변경', '제목을 바꿨어요.');
+  } else if (t.id === 'ie-note') {
+    applyInlinePatch({ note: String(t.value || '') }, '메모 변경', '메모를 저장했어요.');
+  } else if (t.id === 'ie-category') {
+    applyInlinePatch({ category: t.value }, '카테고리 변경', `카테고리 → ${CATEGORY_LABEL[t.value] || t.value}`);
+  } else if (t.id === 'ie-status') {
+    applyInlinePatch({ status: t.value }, '상태 변경', `상태 → ${STATUS_LABEL[t.value] || t.value}`);
+  } else if (t.id === 'ie-due') {
+    if (t.value) applyInlinePatch({ dueAt: t.value }, '마감일 변경', `마감일 → ${t.value}`);
+    else applyInlinePatch({ dueAt: null, scheduledAt: null }, '마감일 변경', '마감일을 지웠어요.');
+  } else if (t.id === 'ie-important') {
+    applyInlinePatch({ important: !!t.checked }, '중요 표시', t.checked ? '중요 표시를 켰어요.' : '중요 표시를 껐어요.');
+  }
+});
+
+inlineEditorEl.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (!inlineEditor || !t || t.id !== 'ie-title-input' || e.key !== 'Enter') return;
+  e.preventDefault();
+  const val = String(t.value || '').trim();
+  if (!val) {
+    toast('제목은 비워 둘 수 없어요.', 'warn');
+    refreshInlineEditor();
+    return;
+  }
+  applyInlinePatch({ title: val }, '제목 변경', '제목을 바꿨어요.');
+});
+
+document.addEventListener('click', (e) => {
+  if (!inlineEditor) return;
+  const floating = document.body.classList.contains('mobile-mode') || document.body.classList.contains('today-mode');
+  if (!floating) return;
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.closest('#inline-editor') || t.closest('[data-row-edit]') || t.closest('[data-m-edit]') || t.closest('[data-action="edit"]') || t.closest('[data-bento-act="edit"]') || t.closest('[data-bento-act="note"]')) return;
+  closeInlineEditor();
+});
+
+/* 18-2절 상세 패널 너비 드래그 조절 */
+const detailResizer = $('#detail-resizer');
+let detailResizeState = null;
+if (detailResizer) {
+  detailResizer.addEventListener('pointerdown', (e) => {
+    if (inlineEditorEl.hidden) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startW = inlineEditorEl.getBoundingClientRect().width || 380;
+    detailResizeState = { pointerId: e.pointerId, startX: e.clientX, startW, w: startW };
+    detailResizer.classList.add('active');
+    document.body.classList.add('detail-resizing');
+    try {
+      detailResizer.setPointerCapture && detailResizer.setPointerCapture(e.pointerId);
+    } catch (err) {
+      /* 무시 */
+    }
+  });
+  detailResizer.addEventListener('dblclick', () => {
+    store.setDetailPanelWidth(380);
+    positionInlineEditor();
+    toast('상세 패널 너비를 기본값으로 되돌렸어요.');
+  });
+}
+window.addEventListener('pointermove', (e) => {
+  if (!detailResizeState) return;
+  if (e.pointerId !== undefined && detailResizeState.pointerId !== undefined && e.pointerId !== detailResizeState.pointerId) return;
+  const dx = detailResizeState.startX - e.clientX;
+  const w = Math.max(300, Math.min(640, Math.round(detailResizeState.startW + dx)));
+  detailResizeState.w = w;
+  inlineEditorEl.style.width = w + 'px';
+  document.documentElement.style.setProperty('--detail-w', w + 'px');
+});
+window.addEventListener('pointerup', () => {
+  if (!detailResizeState) return;
+  const w = detailResizeState.w;
+  detailResizeState = null;
+  if (detailResizer) detailResizer.classList.remove('active');
+  document.body.classList.remove('detail-resizing');
+  if (w != null) store.setDetailPanelWidth(w);
+});
+window.addEventListener('pointercancel', () => {
+  if (!detailResizeState) return;
+  detailResizeState = null;
+  if (detailResizer) detailResizer.classList.remove('active');
+  document.body.classList.remove('detail-resizing');
+});
+
+fillInlineEditorOptions();
+
+/* left collapse / resize ---------------------------------------------------- */
+
+/* P5: 좌우 너비 — 경계선 드래그로 조절하고 localStorage 에도 저장한다 */
+const LEFT_WIDTH_STORAGE_KEY = 'pplan:left-width-pct';
+const LEFT_WIDTH_DEFAULT = 19;
+function readStoredLeftWidth(fallback) {
+  try {
+    const raw = window.localStorage.getItem(LEFT_WIDTH_STORAGE_KEY);
+    const n = raw == null ? NaN : Number(raw);
+    if (Number.isFinite(n) && n >= 16 && n <= 42) return Math.round(n * 10) / 10;
+  } catch (e) {
+    /* 저장 접근 불가 무시 */
+  }
+  const f = Number(fallback);
+  return Number.isFinite(f) ? f : LEFT_WIDTH_DEFAULT;
+}
+function writeStoredLeftWidth(pct) {
+  try {
+    window.localStorage.setItem(LEFT_WIDTH_STORAGE_KEY, String(pct));
+  } catch (e) {
+    /* 저장 접근 불가 무시 */
+  }
+}
+
+function applyLayout() {
+  const st = store.getState();
+  const collapsed = !!st.settings.leftCollapsed;
+  leftPanel.classList.toggle('collapsed', collapsed);
+  leftPanel.style.width = collapsed ? '0px' : `${readStoredLeftWidth(st.settings.leftWidthPct)}%`;
+  leftResizer.hidden = collapsed;
+  leftExpandBtn.hidden = !collapsed;
+
+  const isNarrow = window.innerWidth <= 768;
+  const mobileMode = !!st.settings.mobilePreview || isNarrow;
+  document.body.classList.toggle('mobile-mode', mobileMode);
+  document.body.classList.toggle('mobile-real', isNarrow);
+  $('#mobile-view').hidden = !mobileMode;
+  $('#app-shell').setAttribute('aria-hidden', mobileMode ? 'true' : 'false');
+
+  // P4: PC '오늘 보기' ↔ '노드 캔버스' 전환 (기본은 기존 노드 캔버스)
+  const view = st.settings.pcView === 'today' ? 'today' : 'canvas';
+  const todayActive = view === 'today' && !mobileMode;
+  document.body.classList.toggle('today-mode', todayActive);
+  if (appShellEl) appShellEl.dataset.pcView = view;
+  if (todayViewEl) {
+    todayViewEl.classList.toggle('is-active', todayActive);
+    todayViewEl.setAttribute('aria-hidden', String(!todayActive));
+  }
+  if (workspaceEl) workspaceEl.classList.toggle('is-behind', todayActive);
+  const vt = $('#view-today');
+  const vc = $('#view-canvas');
+  if (vt) vt.setAttribute('aria-pressed', String(view === 'today'));
+  if (vc) vc.setAttribute('aria-pressed', String(view === 'canvas'));
+  if (!todayActive && inlineEditor && inlineEditor.source === 'today') closeInlineEditor();
+  if (todayActive) renderToday();
+
+  if (!mobileMode) {
+    if (document.body.classList.contains('m-canvas')) {
+      document.body.classList.remove('m-canvas');
+      if (mobile && mobile.setTab) mobile.setTab('today');
+    }
+  }
+  if (mobileMode) mobile.render();
+  if (inlineEditor) positionInlineEditor();
+}
+
+leftCollapseBtn.addEventListener('click', () => store.setSetting('leftCollapsed', true));
+leftExpandBtn.addEventListener('click', () => store.setSetting('leftCollapsed', false));
+
+let resizing = null;
+leftResizer.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  resizing = { startX: e.clientX, startPct: readStoredLeftWidth(store.getState().settings.leftWidthPct), wsWidth: workspaceEl.clientWidth };
+  leftResizer.classList.add('active');
+  try {
+    leftResizer.setPointerCapture && leftResizer.setPointerCapture(e.pointerId);
+  } catch (err) {
+    /* 합성 이벤트 등 활성 포인터가 없을 때 무시 */
+  }
+});
+window.addEventListener('pointermove', (e) => {
+  if (!resizing) return;
+  const dx = e.clientX - resizing.startX;
+  const pct = Math.max(16, Math.min(42, resizing.startPct + (dx / resizing.wsWidth) * 100));
+  leftPanel.style.width = pct + '%';
+  resizing.currentPct = Math.round(pct * 10) / 10;
+});
+window.addEventListener('pointerup', () => {
+  if (!resizing) return;
+  leftResizer.classList.remove('active');
+  const pct = resizing.currentPct;
+  resizing = null;
+  if (pct != null) {
+    writeStoredLeftWidth(pct);
+    store.setSetting('leftWidthPct', pct);
+  }
+});
+leftResizer.addEventListener('dblclick', () => {
+  writeStoredLeftWidth(LEFT_WIDTH_DEFAULT);
+  store.setSetting('leftWidthPct', LEFT_WIDTH_DEFAULT);
+  toast('좌우 너비를 기본값으로 되돌렸어요.');
+});
+
+/* ----------------------------------------------------------------------------
+   P5 통합 알림함 (상단 알림 팝오버 · 확인 필요 / 전체 알림)
+   -------------------------------------------------------------------------- */
+
+const bellBtn = $('#bell-btn');
+const bellBadge = $('#bell-badge');
+const questionPopup = $('#question-popup');
+const questionNow = $('#question-now');
+const questionBox = $('#question-box');
+const qboxCount = $('#qbox-count');
+const qdueCount = $('#qdue-count');
+
+let qPopupOpen = false;
+let questionTab = 'now'; // now(확인 필요) | box(전체 알림)
+
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+function getNotificationModel() {
+  return buildNotificationModel(store.getState(), store.today(), store.now());
+}
+
+function updateBell() {
+  const notif = getNotificationModel();
+  const n = notif.counts.due;
+  if (bellBadge) {
+    bellBadge.hidden = n === 0;
+    bellBadge.textContent = String(n);
+  }
+  if (qdueCount) qdueCount.textContent = String(n);
+  if (qboxCount) qboxCount.textContent = String(notif.counts.total);
+}
+
+/* P5: 통합 알림함 — 확인 필요 / 전체 알림 두 탭 · 카드는 아닐함 공용 모델(notifCardHtml)로 그린다 */
+function renderQuestionPopup() {
+  const model = getNotificationModel();
+  questionPopup.querySelectorAll('.popup-tab').forEach((t) => t.classList.toggle('active', t.dataset.qtab === questionTab));
+  questionNow.innerHTML = model.due.length
+    ? model.due.map((entry) => notifCardHtml(entry, {})).join('')
+    : '<div class="notif-empty">확인할 알림이 없어요</div>';
+  questionBox.innerHTML = model.all.length
+    ? model.all.map((entry) => notifCardHtml(entry, { history: true })).join('')
+    : '<div class="notif-empty">확인할 알림이 없어요</div>';
+  questionNow.hidden = questionTab !== 'now';
+  questionBox.hidden = questionTab !== 'box';
+  updateBell();
+}
+
+const bellWrap = bellBtn.closest('.bell-wrap');
+function ensureMobileMode() {
+  // 모바일 뷰에서 알림함을 열 때: 팝업을 body 로 옮겨 fixed 시트로 표시
+  if (document.body.classList.contains('mobile-mode')) {
+    if (questionPopup.parentElement !== document.body) document.body.appendChild(questionPopup);
+    questionPopup.classList.add('mobile-sheet');
+  }
+}
+function openQuestionPopup() {
+  store.generateLocalQuestions();
+  qPopupOpen = true;
+  if (document.body.classList.contains('mobile-mode')) {
+    if (questionPopup.parentElement !== document.body) document.body.appendChild(questionPopup);
+    questionPopup.classList.add('mobile-sheet');
+  } else if (questionPopup.parentElement !== bellWrap) {
+    bellWrap.appendChild(questionPopup);
+    questionPopup.classList.remove('mobile-sheet');
+  }
+  questionPopup.hidden = false;
+  if (settingsPopup) settingsPopup.hidden = true;
+  renderQuestionPopup();
+  updateBell();
+}
+function closeQuestionPopup() {
+  qPopupOpen = false;
+  questionPopup.hidden = true;
+  if (!document.body.classList.contains('mobile-mode') && questionPopup.parentElement !== bellWrap) {
+    bellWrap.appendChild(questionPopup);
+    questionPopup.classList.remove('mobile-sheet');
+  }
+}
+function ensureDesktop() {
+  if (!document.body.classList.contains('mobile-mode')) return true;
+  if (store.getState().settings.mobilePreview) {
+    store.setSetting('mobilePreview', false);
+    return true;
+  }
+  return false;
+}
+
+bellBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (qPopupOpen) closeQuestionPopup();
+  else {
+    questionTab = 'now';
+    openQuestionPopup();
+  }
+});
+questionPopup.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const notifItem = e.target.closest('[data-notif-item]');
+  if (notifItem) {
+    const id = notifItem.dataset.notifItem;
+    closeQuestionPopup();
+    openItemOnCanvas(id);
+    return;
+  }
+  const tab = e.target.closest('[data-qtab]');
+  if (tab) {
+    questionTab = tab.dataset.qtab === 'box' ? 'box' : 'now';
+    renderQuestionPopup();
+    return;
+  }
+  if (e.target.closest('#question-popup-close')) {
+    closeQuestionPopup();
+    return;
+  }
+  const act = e.target.closest('[data-nq-act]');
+  if (act) {
+    if (act.classList) {
+      act.classList.add('is-pop');
+      setTimeout(() => act.classList.remove('is-pop'), 420);
+    }
+    handleNotificationAction(act);
+  }
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target && e.target.closest ? e.target.closest('[data-nq-free]') : null;
+  if (!form) return;
+  e.preventDefault();
+  const inp = form.querySelector('[data-nq-free-input]');
+  const val = inp ? inp.value.trim() : '';
+  if (!val) return;
+  const qid = form.dataset.nqFree;
+  store.answerQuestion(qid, val);
+  toast('답변을 저장했어요.', 'success', {
+    actionLabel: '되돌리기',
+    onAction: () => {
+      store.undo();
+      rerenderNotifications();
+    },
+  });
+  rerenderNotifications();
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target || !e.target.closest) return;
+  // 모바일 뷰에서 연 팝업/시트는 헤더 버튼 클릭 직후 같은 이벤트로 닫히지 않도록 제외한다.
+  const fromMobile = !!e.target.closest('#mobile-view');
+  if (qPopupOpen && !fromMobile && !e.target.closest('.bell-wrap') && !e.target.closest('#question-popup')) closeQuestionPopup();
+  if (!settingsPopup.hidden && !fromMobile && !e.target.closest('.settings-wrap')) settingsPopup.hidden = true;
+  if (syncPopupOpen && !fromMobile && !e.target.closest('.sync-wrap') && !e.target.closest('#sync-popup')) closeSyncPopup();
+});
+
+/* ----------------------------------------------------------------------------
+   Settings (presets, reset, mobile preview)
+   -------------------------------------------------------------------------- */
+
+const settingsBtn = $('#settings-btn');
+const settingsPopup = $('#settings-popup');
+const toggleMobile = $('#toggle-mobile');
+const toggleDeleteConfirm = $('#toggle-delete-confirm');
+const settingNotifyMode = $('#setting-notify-mode');
+
+function deleteConfirmEnabled() {
+  try {
+    return window.localStorage.getItem(SKIP_DELETE_CONFIRM_KEY) !== '1';
+  } catch (e) {
+    return true;
+  }
+}
+function setDeleteConfirmEnabled(on) {
+  try {
+    if (on) window.localStorage.removeItem(SKIP_DELETE_CONFIRM_KEY);
+    else window.localStorage.setItem(SKIP_DELETE_CONFIRM_KEY, '1');
+  } catch (e) {
+    /* 저장 접근 불가 무시 */
+  }
+}
+function syncSettingsControls() {
+  toggleMobile.checked = !!store.getState().settings.mobilePreview;
+  if (toggleDeleteConfirm) toggleDeleteConfirm.checked = deleteConfirmEnabled();
+  if (settingNotifyMode) settingNotifyMode.value = store.getState().settings.notifyMode === 'push' ? 'push' : 'inapp';
+  applyUiFontScaleButtons();
+}
+
+settingsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  settingsPopup.hidden = !settingsPopup.hidden;
+  syncSettingsControls();
+  if (!settingsPopup.hidden) {
+    closeQuestionPopup();
+    if (syncPopupOpen) closeSyncPopup();
+  }
+});
+settingsPopup.addEventListener('click', (e) => e.stopPropagation());
+
+toggleMobile.addEventListener('change', () => {
+  store.setSetting('mobilePreview', toggleMobile.checked);
+  if (toggleMobile.checked) toast('모바일 390px 보기로 전환했습니다. 상단 설정(⚙)에서 PC 보기로 되돌릴 수 있어요.');
+  else toast('PC 보기로 전환했습니다.');
+});
+if (toggleDeleteConfirm) {
+  toggleDeleteConfirm.addEventListener('change', () => {
+    setDeleteConfirmEnabled(toggleDeleteConfirm.checked);
+    toast(toggleDeleteConfirm.checked ? '삭제 전 확인 모달을 켰어요.' : '삭제 전 확인 모달을 껐어요 — 삭제 후에도 Ctrl+Z 로 되돌릴 수 있어요.');
+  });
+}
+if (settingNotifyMode) {
+  settingNotifyMode.addEventListener('change', () => {
+    const v = settingNotifyMode.value === 'push' ? 'push' : 'inapp';
+    store.setSetting('notifyMode', v);
+    toast(`알림 수신 방식을 바꿨어요: ${v === 'push' ? '푸시 알림' : '앱 내 알림'}`);
+  });
+}
+
+function loadPreset(count) {
+  openConfirm({
+    title: `${count}개 부하 테스트 프리셋을 불러올까요?`,
+    message: `현재 데이터(항목 ${Object.keys(store.getState().items).length}개)가 결정적으로 생성된 ${count}개 데모로 교체됩니다.\n교체 후에도 Ctrl+Z(실행 취소)로 되돌릴 수 있고, '초기화'로 기본 데이터로 돌아갈 수 있습니다.`,
+    confirmLabel: `${count}개 불러오기`,
+    onConfirm: () => {
+      const st = store.getState();
+      const keep = { mobilePreview: st.settings.mobilePreview, leftWidthPct: st.settings.leftWidthPct, leftCollapsed: st.settings.leftCollapsed };
+      const preset = seedPresetState(count, () => new Date());
+      preset.settings = Object.assign({}, preset.settings, keep, { activeFilter: null });
+      store.replaceState(preset, { label: `${count}개 데모 불러오기` });
+      settingsPopup.hidden = true;
+      toast(`${count}개 데모를 불러왔어요 — 목록·캔버스 가독성을 확인해 보세요.`, 'success', { actionLabel: '실행 취소', onAction: () => store.undo() });
+    },
+  });
+}
+$('#load-50').addEventListener('click', () => loadPreset(50));
+$('#load-100').addEventListener('click', () => loadPreset(100));
+$('#reset-default').addEventListener('click', () => {
+  openConfirm({
+    title: '기본 데이터로 초기화할까요?',
+    message: '모든 항목·연결·캔버스 위치·질문·메모가 기본 시드 상태로 되돌아갑니다. 저장된 IndexedDB 데이터도 덮어씁니다. (직후 Ctrl+Z 로 되돌릴 수 있음)',
+    confirmLabel: '초기화',
+    danger: true,
+    onConfirm: () => {
+      store.resetTo(seedInitialState);
+      settingsPopup.hidden = true;
+      toast('기본 데이터로 초기화했어요.', 'success');
+    },
+  });
+});
+
+/* ----------------------------------------------------------------------------
+   P1 JSON 내보내기 / 가져오기 (로컬 백업·복원 — 외부 전송 없음)
+   -------------------------------------------------------------------------- */
+
+const importFileInput = $('#import-file');
+
+function backupFilename() {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `pplan-backup-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
+}
+
+function exportBackup() {
+  const json = exportStateToJson(store.getState(), { now: Date.now() });
+  try {
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = backupFilename();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (typeof setTimeout === 'function') setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('JSON 백업 파일을 내보냈어요.', 'success');
+  } catch (e) {
+    toast('브라우저에서 파일 다운로드를 실행할 수 없어요.', 'warn');
+  }
+  return json;
+}
+
+function importBackupText(text, filename) {
+  const parsed = parseImportedJson(text);
+  if (!parsed.ok) {
+    toast(`가져올 수 없어요 — ${parsed.reason} (기존 데이터 유지)`, 'warn');
+    return false;
+  }
+  const counts = {
+    items: Object.keys(parsed.state.items).length,
+    edges: parsed.state.edges.length,
+    questions: parsed.state.questions.length,
+  };
+  openConfirm({
+    title: 'JSON 백업을 가져올까요?',
+    message: `${filename ? `‘${filename}’` : '선택한 파일'}의 항목 ${counts.items}개 · 연결 ${counts.edges}개 · 질문 ${counts.questions}개로 현재 데이터를 바꿉니다.\n적용 직후 Ctrl+Z(실행 취소)로 되돌릴 수 있고, 기존 IndexedDB 데이터는 백업 내용으로 저장됩니다.`,
+    confirmLabel: '가져오기',
+    onConfirm: () => {
+      store.importState(parsed.state, { label: 'JSON 가져오기' });
+      settingsPopup.hidden = true;
+      toast('JSON 백업을 복원했어요.', 'success', {
+        actionLabel: '실행 취소',
+        onAction: () => {
+          store.undo();
+          toast('가져오기 전으로 되돌렸어요.');
+        },
+      });
+    },
+  });
+  return true;
+}
+
+$('#btn-export-json').addEventListener('click', () => exportBackup());
+$('#btn-import-json').addEventListener('click', () => {
+  if (importFileInput) {
+    importFileInput.value = '';
+    importFileInput.click();
+  }
+});
+if (importFileInput) {
+  importFileInput.addEventListener('change', () => {
+    const file = importFileInput.files && importFileInput.files[0];
+    if (!file) return;
+    const name = file.name || '';
+    if (typeof file.text === 'function') {
+      file
+        .text()
+        .then((txt) => importBackupText(txt, name))
+        .catch(() => toast('파일을 읽지 못했어요.', 'warn'));
+    } else if (typeof FileReader !== 'undefined') {
+      const fr = new FileReader();
+      fr.onload = () => importBackupText(String(fr.result || ''), name);
+      fr.onerror = () => toast('파일을 읽지 못했어요.', 'warn');
+      fr.readAsText(file);
+    }
+  });
+}
+
+/* ----------------------------------------------------------------------------
+   P1 PC↔모바일 실시간 동기화 UI (상태 배지 + 설정 팝업)
+   -------------------------------------------------------------------------- */
+
+const syncWrap = document.querySelector('.sync-wrap');
+const syncBadge = $('#sync-badge');
+const syncPopup = $('#sync-popup');
+let syncPopupOpen = false;
+
+function syncStatusLabel(s) {
+  if (s === 'live') return '연결됨';
+  if (s === 'syncing') return '동기화 중…';
+  if (s === 'connecting') return '연결 중…';
+  return '오프라인';
+}
+
+function renderSync() {
+  const st = sync.getStatus();
+  const label = syncStatusLabel(st.status);
+  const dotCls = 'sync-dot ' + (st.code ? st.status : 'off');
+  const badgeDot = $('#sync-dot');
+  const badgeLabel = $('#sync-label');
+  if (badgeDot) badgeDot.className = dotCls;
+  if (badgeLabel) badgeLabel.textContent = label;
+  const statusDot = $('#sync-status-dot');
+  const statusText = $('#sync-status-text');
+  if (statusDot) statusDot.className = dotCls;
+  if (statusText) {
+    let detail = st.code ? label : '오프라인 · 로컬 전용';
+    if (st.code && st.status === 'offline' && st.lastError) detail += ` — ${st.lastError}`;
+    statusText.textContent = detail;
+  }
+  const codeInput = $('#sync-code-input');
+  if (codeInput && document.activeElement !== codeInput && st.code) codeInput.value = st.code;
+  const note = $('#sync-note');
+  if (note) {
+    note.textContent = st.code
+      ? `연결된 코드: ${st.code} · 같은 코드/링크를 연 다른 기기와 실시간으로 맞춰집니다.${st.lastSyncedAt ? ` (마지막 동기화 ${fmtDateTime(new Date(st.lastSyncedAt).toISOString())})` : ''}`
+      : '동기화 코드를 아직 만들지 않았어요. ‘새 동기화 코드 생성’을 누르면 링크가 만들어집니다.';
+  }
+  if (syncBadge) {
+    syncBadge.classList.toggle('live', st.status === 'live' || st.status === 'syncing');
+    syncBadge.classList.toggle('error', st.status === 'offline');
+    syncBadge.setAttribute('aria-expanded', syncPopupOpen ? 'true' : 'false');
+  }
+  if (typeof renderSaveStatus === 'function') renderSaveStatus();
+}
+
+function saveSyncCode(code) {
+  try {
+    if (code && typeof localStorage !== 'undefined') localStorage.setItem('pplan-sync-code', code);
+  } catch (e) {
+    /* 저장 불가 시 URL 해시로만 동작 */
+  }
+}
+function loadSavedSyncCode() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('pplan-sync-code') || '' : '';
+  } catch (e) {
+    return '';
+  }
+}
+function currentSyncHashFromLocation() {
+  try {
+    if (typeof window === 'undefined' || !window.location) return '';
+    return extractSyncCode(window.location.hash || '') || extractSyncCode(window.location.search || '') || '';
+  } catch (e) {
+    return '';
+  }
+}
+function setSyncHash(code) {
+  try {
+    if (typeof window === 'undefined' || !window.location || !window.history || !window.history.replaceState) return;
+    const base = window.location.pathname + window.location.search + (code ? `#sync=${encodeURIComponent(code)}` : '');
+    window.history.replaceState(null, '', base);
+  } catch (e) {
+    /* history API 불가 시 무시 */
+  }
+}
+function syncLinkFor(code) {
+  try {
+    if (typeof window === 'undefined' || !window.location) return '';
+    return buildSyncLink(code, window.location.origin + window.location.pathname + window.location.search);
+  } catch (e) {
+    return '';
+  }
+}
+function fallbackCopyText(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand ? document.execCommand('copy') : false;
+    ta.remove();
+    return !!ok;
+  } catch (e) {
+    return false;
+  }
+}
+function copyText(text) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard
+        .writeText(text)
+        .then(() => true)
+        .catch(() => fallbackCopyText(text));
+    }
+  } catch (e) {
+    /* 폴백 */
+  }
+  return Promise.resolve(fallbackCopyText(text));
+}
+
+async function activateSync(code, opts) {
+  const c = extractSyncCode(code);
+  if (!c) {
+    toast('동기화 코드는 8~64자의 영문·숫자·- _ 만 사용할 수 있어요.', 'warn');
+    return false;
+  }
+  const o = opts || {};
+  saveSyncCode(c);
+  setSyncHash(c);
+  if (!o.silent) toast(o.message || '동기화를 연결하는 중…');
+  try {
+    await loadSupabaseUmd(4000);
+  } catch (e) {
+    /* CDN 실패 → REST 폴링 폴백 */
+  }
+  const res = sync.activate(c);
+  if (!res.ok) {
+    toast(res.reason || '동기화를 연결하지 못했어요.', 'warn');
+    return false;
+  }
+  renderSync();
+  return true;
+}
+
+function deactivateSync(silent) {
+  sync.deactivate();
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem('pplan-sync-code');
+  } catch (e) {
+    /* 무시 */
+  }
+  setSyncHash('');
+  if (!silent) toast('동기화를 끊었어요. 이 기기의 로컬 데이터는 그대로 유지됩니다.');
+  renderSync();
+}
+
+function openSyncPopup() {
+  syncPopupOpen = true;
+  if (document.body.classList.contains('mobile-mode')) {
+    if (syncPopup.parentElement !== document.body) document.body.appendChild(syncPopup);
+    syncPopup.classList.add('mobile-sheet');
+  } else if (syncWrap && syncPopup.parentElement !== syncWrap) {
+    syncWrap.appendChild(syncPopup);
+    syncPopup.classList.remove('mobile-sheet');
+  }
+  syncPopup.hidden = false;
+  if (qPopupOpen) closeQuestionPopup();
+  if (settingsPopup) settingsPopup.hidden = true;
+  renderSync();
+}
+function closeSyncPopup() {
+  syncPopupOpen = false;
+  syncPopup.hidden = true;
+  if (!document.body.classList.contains('mobile-mode') && syncWrap && syncPopup.parentElement !== syncWrap) {
+    syncWrap.appendChild(syncPopup);
+    syncPopup.classList.remove('mobile-sheet');
+  }
+}
+
+syncBadge.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (syncPopupOpen) closeSyncPopup();
+  else openSyncPopup();
+});
+syncPopup.addEventListener('click', (e) => e.stopPropagation());
+$('#sync-popup-close').addEventListener('click', () => closeSyncPopup());
+$('#sync-new-code').addEventListener('click', () => {
+  const c = generateSyncCode();
+  $('#sync-code-input').value = c;
+  activateSync(c, { message: '새 동기화 코드를 만들었어요.' });
+});
+$('#sync-connect').addEventListener('click', () => {
+  const c = extractSyncCode($('#sync-code-input').value);
+  if (!c) {
+    toast('동기화 코드 형식이 올바르지 않아요(8~64자 영문·숫자·- _).', 'warn');
+    return;
+  }
+  activateSync(c, { message: '동기화 코드로 연결하는 중…' });
+});
+$('#sync-copy-link').addEventListener('click', async () => {
+  let code = sync.getCode();
+  if (!code) {
+    code = generateSyncCode();
+    $('#sync-code-input').value = code;
+    activateSync(code, { message: '새 동기화 코드를 만들었어요.' });
+  }
+  const link = syncLinkFor(code);
+  if (!link) {
+    $('#sync-code-input').value = code;
+    toast('이 환경에서는 링크 자동 복사가 안 돼요. 코드를 직접 복사해 주세요.', 'warn');
+    return;
+  }
+  const ok = await copyText(link);
+  if (ok) toast(`동기화 링크를 복사했어요 — ${link}`, 'success', { duration: 6500 });
+  else {
+    $('#sync-code-input').value = code;
+    toast('링크 복사에 실패했어요. 코드 입력칸의 코드를 직접 복사해 주세요.', 'warn');
+  }
+});
+$('#sync-disconnect').addEventListener('click', () => deactivateSync(false));
+$('#settings-open-sync').addEventListener('click', () => {
+  settingsPopup.hidden = true;
+  openSyncPopup();
+});
+
+/* ----------------------------------------------------------------------------
+   Canvas toolbar buttons
+   -------------------------------------------------------------------------- */
+
+$('#connect-type').addEventListener('change', (e) => {
+  store.setConnectType(e.target.value);
+  toast(`새 연결선 유형: ${EDGE_TYPES[e.target.value]} — 노드 오른쪽 점을 드래그해 연결하세요.`);
+});
+$('#btn-minimap').addEventListener('click', () => {
+  store.setSetting('showMinimap', store.getState().canvas.showMinimap === false);
+});
+$('#btn-add-node').addEventListener('click', () => canvas.createNodeAtCenter());
+$('#btn-add-sticky').addEventListener('click', () => {
+  const st = canvas.createStickyAtCenter();
+  if (st) toast('새 포스트잇을 만들었어요. 항목을 입력하고 Enter 로 연속 추가하세요.');
+});
+$('#btn-auto-arrange').addEventListener('click', () => {
+  // 6-6절: 자동 정렬은 현재 줌 배율을 변경하지 않는다(전체 보기와 분리)
+  canvas.runAutoArrange();
+});
+$('#btn-undo').addEventListener('click', () => {
+  if (store.undo()) toast('실행 취소했어요.');
+});
+$('#btn-redo').addEventListener('click', () => {
+  if (store.redo()) toast('다시 실행했어요.');
+});
+$('#zoom-out').addEventListener('click', () => canvas.zoomBy(1 / 1.15));
+$('#zoom-in').addEventListener('click', () => canvas.zoomBy(1.15));
+$('#zoom-fit').addEventListener('click', () => canvas.fitView());
+$('#zoom-label').addEventListener('click', () => canvas.setZoom(1));
+
+const SEL_ACTION_MAP = {
+  lock: 'lockSelected',
+  collapse: 'collapseSelected',
+  group: 'groupSelected',
+  detach: 'detachSelected',
+  'arrange-selected': 'arrangeSelected',
+  'remove-node': 'removeNodesFromCanvas',
+  'delete-data': 'deleteNodesData',
+  'delete-edge': 'deleteEdges',
+};
+$('#canvas-area').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sel-action]');
+  if (!b || b.disabled) return;
+  const fnName = SEL_ACTION_MAP[b.dataset.selAction];
+  if (!fnName) return;
+  const acts = canvas.selectionActions();
+  if (typeof acts[fnName] === 'function') acts[fnName]();
+});
+
+/* ----------------------------------------------------------------------------
+   Global keyboard
+   -------------------------------------------------------------------------- */
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (searchOverlay.hidden) openSearch('');
+    else closeSearch();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (todayScreenPop && !todayScreenPop.hidden) {
+      todayScreenPop.hidden = true;
+      if (todayScreenBtn) todayScreenBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    if (canvasFilterPop && !canvasFilterPop.hidden) {
+      canvasFilterPop.hidden = true;
+      if (canvasFilterBtn) canvasFilterBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    if (!searchOverlay.hidden) {
+      closeSearch();
+      return;
+    }
+    if (!nlpHelpModal.hidden) {
+      nlpHelpModal.hidden = true;
+      return;
+    }
+    if (!confirmModal.hidden) {
+      const s = takeConfirm();
+      if (s && s.onCancel) s.onCancel();
+      return;
+    }
+    if (syncPopupOpen) {
+      closeSyncPopup();
+      return;
+    }
+    if (qPopupOpen) {
+      closeQuestionPopup();
+      return;
+    }
+    if (!settingsPopup.hidden) {
+      settingsPopup.hidden = true;
+      return;
+    }
+    if (inlineEditor) {
+      closeInlineEditor();
+      return;
+    }
+    if (!inField && store.getState().settings.activeFilter) {
+      store.setSetting('activeFilter', null);
+      return;
+    }
+  }
+  if (inField) return;
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      if (store.redo()) toast('다시 실행했어요.');
+    } else if (store.undo()) toast('실행 취소했어요.');
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    e.preventDefault();
+    if (store.redo()) toast('다시 실행했어요.');
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    openSearch('');
+    return;
+  }
+  if (e.key === '?') {
+    e.preventDefault();
+    $('#nlp-help-btn').click();
+    return;
+  }
+  // 캔버스 단축키 — 모바일 모드나 PC '오늘 보기'에서는 캔버스 단축키를 쓰지 않는다
+  if (document.body.classList.contains('mobile-mode')) return;
+  if (document.body.classList.contains('today-mode')) return;
+  canvas.handleKey(e);
+});
+document.addEventListener('keyup', (e) => {
+  canvas.handleKeyUp(e);
+});
+
+window.addEventListener('resize', () => {
+  const saved = { ...store.getState().canvas.view };
+  applyLayout();
+  canvas.render();
+  // 리사이즈 시 뷰포트 크기 변경 → 미니맵만 갱신
+  void saved;
+});
+
+/* ----------------------------------------------------------------------------
+   Render root & boot
+   -------------------------------------------------------------------------- */
+
+function renderAll() {
+  applyUiFontScale();
+  applyLayout();
+  renderSummary();
+  renderCanvasFilterUi();
+  canvas.render();
+  renderLeft();
+  updateBell();
+  if (inlineEditor) refreshInlineEditor();
+  if (settingsPopup && !settingsPopup.hidden) syncSettingsControls();
+  if (qPopupOpen) renderQuestionPopup();
+  renderSync();
+  renderSaveStatus();
+  if (!$('#search-overlay').hidden) renderSearchResults(searchInput.value);
+}
+
+store.subscribe(() => {
+  renderAll();
+});
+
+async function boot() {
+  try {
+    const saved = await adapter.load();
+    if (saved && saved.version === 3 && saved.items) {
+      // 예전 기본 데모 시드(21개 항목)가 사용자 편집 없이 남아 있으면 배너 없이 새 P2 시드(6항목)로 갱신한다.
+      // 사용자 편집·추가·원문·답변이 하나라도 있으면 isLegacyDemoSeed 가 false → 저장본을 그대로 연다.
+      const refreshed = migrateLegacyDemoSeed(saved, () => new Date());
+      if (refreshed.migrated) {
+        store.loadState(refreshed.state);
+        await adapter.save(JSON.parse(JSON.stringify(store.getState())));
+      } else {
+        store.loadState(saved);
+      }
+    } else {
+      await adapter.save(JSON.parse(JSON.stringify(store.getState())));
+    }
+  } catch (err) {
+    console.warn('[PPLAN] IndexedDB load failed — 메모리 상태로 동작합니다.', err);
+  }
+  // Keep saved canvas membership intact. Items deliberately removed from the
+  // canvas must not be recreated on every upgrade or first launch.
+  // 22-4절: 마지막 작업 화면(캔버스 위치·줌·화면·사이드바·패널 너비·위젯 배치·필터)을 그대로 복원한다
+  const day = store.today(), freshDay = store.getState().settings.pcLastOpenDate !== day;
+  if (freshDay) store.setSetting('pcLastOpenDate', day);
+  renderAll();
+
+  // PC P0: 기존 코드 공유형 동기화는 자동 연결하지 않는다. 계정 기반 동기화는 후속 단계에서 검증한다.
+  renderSync();
+  // 초기 안내 (한 번만)
+  try {
+    if (!sessionStorage.getItem('lifeos-v3-welcomed')) {
+      sessionStorage.setItem('lifeos-v3-welcomed', '1');
+      const due = getNotificationModel().counts.due;
+      toast(`PPLAN · 피플랜 — 제목을 클릭하면 완료 처리되고, 노드를 더블클릭하면 상세가 열립니다.${due ? ` 확인할 알림 ${due}개가 기다리고 있어요(🔔).` : ''}`, '', { duration: 6500 });
+    }
+  } catch (e) {
+    /* sessionStorage 불가 시 무시 */
+  }
+  // 테스트/검증 훅 (브라우저 콘솔·자동 검증에서 사용)
+  window.__lifeOS = {
+    store,
+    canvas,
+    mobile,
+    adapter,
+    sync,
+    seedInitialState,
+    openInlineEditor,
+    closeInlineEditor,
+    applyInlinePatch,
+    renderSummary,
+    renderSync,
+    renderToday,
+    setPcView,
+    setMobileTab,
+    getNotificationModel,
+    renderQuestionPopup,
+    openQuestionPopup,
+    closeQuestionPopup,
+    handleNotificationAction,
+    quickAddFromCard,
+    layoutTodayWidgets,
+    getTodayLayout: () => getEffectiveTodayLayout(),
+    getTodayEffectiveLayout: () => JSON.parse(JSON.stringify(todayEffectiveLayout || {})),
+    setUiFontScaleFromUi,
+    renderToday,
+    openItemOnCanvas,
+    getLeftWidthPct: () => readStoredLeftWidth(store.getState().settings.leftWidthPct),
+    exportBackup,
+    importBackupText,
+    activateSync,
+    deactivateSync,
+    utf8: typeof TextEncoder !== 'undefined',
+  };
+}
+
+boot();
