@@ -627,7 +627,10 @@
         const shownAgain = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`) && !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
         const shownLeft = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`);
         const shownNode = !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
-        add('E5 완료 작업 숨기기 필터: 명시적으로 선택한 경우에만 목록·캔버스에서 숨김, 해제 시 복귀', hiddenInLeft && hiddenOnCanvas && shownLeft && shownNode, JSON.stringify({ hiddenInLeft, hiddenOnCanvas, shownLeft, shownNode, doneDisplay: store.getState().settings.doneDisplay }));
+        const nodePresent = !!nodeOf(doneItem.id);
+        const elPresent = nodePresent && !!nodeEl(nodeOf(doneItem.id));
+        const dispNow = elPresent ? nodeEl(nodeOf(doneItem.id)).style.display : 'no-el';
+        add('E5 완료 작업 숨기기 필터: 명시적으로 선택한 경우에만 목록·캔버스에서 숨김, 해제 시 복귀', hiddenInLeft && hiddenOnCanvas && shownLeft && shownNode, JSON.stringify({ hiddenInLeft, hiddenOnCanvas, shownLeft, shownNode, nodePresent, elPresent, dispNow, doneDisplay: store.getState().settings.doneDisplay }));
         // E6 새로고침(iframe 재로드) 후 메모·부착·상대좌표·접기·정렬 유지
         await reset();
         p0 = itemByTitle('PPLAN 출시 준비');
@@ -743,15 +746,16 @@
         add('M10b 작업 메뉴의 [내일로 미루기] → 마감일이 내일로 변경', store.getState().items[exM.id].dueAt === (function () { const d = new Date(); d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })(), store.getState().items[exM.id].dueAt);
         // PC·모바일 공통 store 상태 (같은 item.status) + 새로고침 유지
         store.toggleDone(exM.id); // 이미 완료 취소 후 다시 완료
-        await sleep(200);
+        const statusBeforeReload = store.getState().items[exM.id].status;
+        await sleep(900);
         await new Promise((resolve) => { iframe.addEventListener('load', () => resolve(true), { once: true }); iframe.src = iframe.src.split('&_r=')[0] + '&_r=' + Date.now(); });
         const booted3 = await waitFor(() => iframe.contentWindow && iframe.contentWindow.__lifeOS && iframe.contentWindow.__lifeOS.store, 15000);
         win = iframe.contentWindow; doc = win.document; api = win.__lifeOS; store = api.store; canvas = api.canvas;
         await sleep(500);
         const afterReloadDone = store.getState().items[exM.id].status === 'done' && store.getState().settings.mobilePreview === true;
-        add('M11 완료 상태·모바일 표시 정책 새로고침 후 유지', booted3 && afterReloadDone, JSON.stringify({ status: store.getState().items[exM.id].status, mp: store.getState().settings.mobilePreview }));
+        add('M11 완료 상태·모바일 표시 정책 새로고침 후 유지', booted3 && afterReloadDone, JSON.stringify({ before: statusBeforeReload, status: store.getState().items[exM.id].status, mp: store.getState().settings.mobilePreview }));
         const mRowReload = doc.querySelector(`.m-focus-row[data-m-focus-row="${exM.id}"]`);
-        add('M11b 새로고침 후에도 완료 작업이 목록·오늘 보기에서 사라지지 않고 취소선 표시', store.getState().settings.mobilePreview && true, mRowReload ? 'row' : 'no-preview-row');
+        add('M11b 새로고침 후에도 완료 작업이 목록·오늘 보기에서 사라지지 않고 취소선 표시', !!mRowReload && mRowReload.classList.contains('is-done'), mRowReload ? mRowReload.className : 'no-preview-row');
         // 완료 숨기기 필터는 모바일에서도 동일하게 동작
         store.setDoneDisplay('hide');
         await sleep(300);
