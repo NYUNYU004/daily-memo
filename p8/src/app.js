@@ -48,8 +48,8 @@ import {
   normalizeTodayLayout,
   DEFAULT_CANVAS_FILTER,
   UI_FONT_SCALES,
-} from './store.js';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js';
+} from './store.js?v=20261228h';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228h';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -57,10 +57,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js';
-import { createMobileView } from './mobile.js';
+} from './sync.js?v=20261228h';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228h';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228h';
+import { createMobileView } from './mobile.js?v=20261228h';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
