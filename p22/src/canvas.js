@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r10-20261228-03';
-import { parseExternalTextLines } from './nlp.js?v=r10-20261228-03';
+} from './store.js?v=r10-20261228-04';
+import { parseExternalTextLines } from './nlp.js?v=r10-20261228-04';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {

@@ -121,7 +121,8 @@ async function run() {
   {
     const st = store.addSticky({ x: 500, y: 100, w: 240, h: 180, title: '메모', color: 'steel', attachedNodeId: pNode.id });
     const sid = st.id;
-    store.resizeSticky(sid, { w: 420, h: 340 });
+    const rel0 = (() => { const s0 = S().stickies[sid], n0 = S().canvas.nodes[pNode.id]; return { x: s0.x - n0.x, y: s0.y - n0.y }; })();
+    store.resizeSticky(sid, { w: 420, h: 340, autoH: false });
     api().canvas.render();
     api().canvas.runAutoArrange();
     await sleep(60);
@@ -129,7 +130,7 @@ async function run() {
     const node = S().canvas.nodes[pNode.id];
     const relX = stk.x - node.x, relY = stk.y - node.y;
     const todayArea = S().canvas.areas.positions.today;
-    add('6. 메모 확대(420×340) 후 자동 정렬: 부착 노드와 상대 위치 유지', Math.abs(relX - 400) <= 2 && Math.abs(relY) <= 2, JSON.stringify({ relX, relY }));
+    add('6. 메모 확대(420×340) 후 자동 정렬: 부착 노드와 상대 위치 유지', relX === rel0.x && relY === rel0.y, JSON.stringify({ rel0, relX, relY }));
     add('6. 커진 메모 외곽을 반영해 하단 영역 시작(y)이 메모 아래 +120px 확보', todayArea && todayArea.y >= stk.y + stk.h + 119, JSON.stringify({ areaY: todayArea && todayArea.y, stickyBottom: stk.y + stk.h }));
     const rects = Object.values(S().canvas.nodes).map((n) => {
       const el = $(`.node[data-node-id="${n.id}"]`);
@@ -219,10 +220,11 @@ async function run() {
       title: S().items[p].title,
     };
     await sleep(700); // IndexedDB 저장 대기
+    const oldWin = win();
     iframe.src = '../index.html?r10s=2&t=' + Date.now();
-    await waitFor(() => api() && api().store && api().store.getState().meta && api().store.getState().meta.updatedAt, 10000);
-    await waitFor(() => Object.keys(api().store.getState().items).length === before.items, 8000);
-    await sleep(200);
+    await waitFor(() => win() !== oldWin && api() && api().store && Object.keys(api().store.getState().items).length > 0, 15000);
+    await waitFor(() => win() && win().__lifeOS && Object.keys(api().store.getState().items).length === before.items, 8000);
+    await sleep(300);
     const after = {
       items: Object.keys(api().store.getState().items).length,
       pos: JSON.stringify(Object.values(api().store.getState().canvas.nodes).map((n) => [n.id, n.x, n.y]).sort()),
