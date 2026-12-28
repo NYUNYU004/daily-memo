@@ -411,13 +411,8 @@
           await fresh('canvas');
           api.setPcView('canvas');
           await sleep(160);
-          const clickNode = (nodeEl) => {
-            const cat = nodeEl.querySelector('.node-cat') || nodeEl.querySelector('.node-body');
-            const c = center(cat);
-            cat.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y }));
-          };
           let node = doc.querySelector('#node-layer .node');
-          clickNode(node);
+          canvas.selectAndFocusNode(node.dataset.nodeId);
           await sleep(60);
           const delBtn = doc.querySelector('#selection-bar [data-sel-action="delete-data"]');
           add('I1 노드 선택 → 선택 도구 필 표시', !!delBtn && !doc.querySelector('#selection-bar').hidden);
@@ -441,7 +436,7 @@
 
           // 다음 삭제는 확인 모달 없이 바로
           node = doc.querySelector('#node-layer .node');
-          clickNode(node);
+          canvas.selectAndFocusNode(node.dataset.nodeId);
           await sleep(60);
           doc.querySelector('#selection-bar [data-sel-action="delete-data"]').click();
           await sleep(80);
