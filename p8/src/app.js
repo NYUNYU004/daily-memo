@@ -48,8 +48,8 @@ import {
   normalizeTodayLayout,
   DEFAULT_CANVAS_FILTER,
   UI_FONT_SCALES,
-} from './store.js?v=20261228m';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228m';
+} from './store.js?v=20261228n';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228n';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -57,10 +57,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=20261228m';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228m';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228m';
-import { createMobileView } from './mobile.js?v=20261228m';
+} from './sync.js?v=20261228n';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228n';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228n';
+import { createMobileView } from './mobile.js?v=20261228n';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
@@ -1546,6 +1546,10 @@ const todayBento = $('#today-bento');
 const T_WIDGET_KEYS = ['today', 'projects', 'upcoming', 'questions'];
 const T_WIDGET_LABEL = { today: '오늘 할 일', projects: '진행 중 프로젝트', upcoming: '다가오는 일정', questions: '확인 필요' };
 const T_WIDGET_MIN_W = 280;
+// 오늘 위젯 2열 컬럼 판별 — xPct 0(왼쪽 열) / 약 50(오른쪽 열)
+function isTodayRightColumn(l) {
+  return (Number.isFinite(l && l.xPct) ? l.xPct : 0) >= 25;
+}
 const T_WIDGET_MIN_H = 120;
 const T_WIDGET_GAP = 14;
 
@@ -2024,7 +2028,7 @@ function layoutTodayWidgets(opts) {
   const minW = Math.max(240, Math.round(T_WIDGET_MIN_W * (Number(store.getState().settings.uiFontScale) || 1)));
   // 좌/우 2열의 X 좌표·너비는 컬럼 단위로 계산한다 — 열 사이 가로 간격은 항상 T_WIDGET_GAP(14px).
   // 사용자가 가로 너비를 직접 조절(manualWidth)하지 않은 기본 상태에서는 (W - 14) / 2 로 정확히 반반을 나눈다.
-  const isRightColumn = (l) => (Number.isFinite(l && l.xPct) ? l.xPct : 0) >= 25;
+  const isRightColumn = isTodayRightColumn;
   let leftManualW = null;
   let rightManualW = null;
   for (const el of els) {
@@ -2461,10 +2465,10 @@ function finishWidgetDrag(cancelled) {
     if (!changed) { renderToday(); return; }
     override[key] = Object.assign({}, eff[key], { xPct: colX, autoH: true, manualHeight: false });
     // 다른 열로 옮길 때는 새 열의 너비 규칙을 따르고, 옛 열의 수동 너비는 남은 위젯이 이어받는다
-    if (isRightColumn(eff[key]) !== colX >= 25) {
+    if (isTodayRightColumn(eff[key]) !== colX >= 25) {
       override[key].manualWidth = false;
       if (eff[key].manualWidth === true) {
-        const sib = others.find((k) => isRightColumn(eff[k]) === isRightColumn(eff[key]));
+        const sib = others.find((k) => isTodayRightColumn(eff[k]) === isTodayRightColumn(eff[key]));
         if (sib) override[sib] = Object.assign({}, eff[sib], { manualWidth: true, wPct: eff[key].wPct });
       }
     }
