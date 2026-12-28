@@ -2679,17 +2679,26 @@ export function createCanvasController({ store, root, ui }) {
     } else run();
   }
 
-  /** 4차 14절: 독립 작업을 다른 일정 영역으로 드래그 → 날짜 변경 제안 후 확인 적용 */
-  function proposeAreaMove(itemId, targetArea) {
+  /** 4차 14절: 독립 작업을 다른 일정 영역으로 드래그 → 날짜 변경 제안 후 확인 적용 (preAction: 소속 해제 등 같은 Undo 단계로 묶을 준비 작업) */
+  function proposeAreaMove(itemId, targetArea, preAction) {
     const it = state().items[itemId];
     if (!it) return;
     const today = store.today();
     const curArea = canvasAreaOfItem(state(), itemId, today);
-    if (curArea === targetArea) return;
+    if (curArea === targetArea) {
+      if (typeof preAction === 'function') {
+        store.beginBatch('프로젝트 소속 해제');
+        try { preAction(); } finally { store.endBatch(); }
+        render(); scheduleIndependentReflow();
+        if (ui && ui.toast) ui.toast(`‘${it.title}’을(를) 독립 작업으로 옮겼어요 (실행 취소 가능)`);
+      }
+      return;
+    }
     const applyDate = (patch, label, msg) => {
-      const oldArea = canvasAreaOfItem(store.getState(), itemId, store.today());
       const opts = { sizes: Object.fromEntries(sizes), stickySizes: Object.fromEntries(stickySizes) };
       store.beginBatch(label);
+      if (typeof preAction === 'function') preAction();
+      const oldArea = canvasAreaOfItem(store.getState(), itemId, store.today());
       const r = store.updateItemProperties(itemId, patch, { label });
       if (!r || !r.ok) {
         store.endBatch();
@@ -3126,30 +3135,16 @@ export function createCanvasController({ store, root, ui }) {
 
   /** 5차 04절: 프로젝트 소속 작업을 하단 독립 작업 영역으로 드롭 → 소속 해제(하위 관계 보존) + 날짜 변경 제안 */
   function proposeDetachToArea(node, item, targetArea) {
-    const today = store.today();
     const kids = getChildrenIds(state(), item.id);
-    const doDetach = () => {
-      store.beginBatch('프로젝트 소속 해제');
-      try {
-        store.detachItems([item.id]);
-      } finally {
-        store.endBatch();
-      }
-      const curAfter = canvasAreaOfItem(store.getState(), item.id, today);
-      if (curAfter !== targetArea) {
-        proposeAreaMove(item.id, targetArea);
-      } else {
-        render();
-        scheduleIndependentReflow();
-        if (ui && ui.toast) ui.toast(`‘${item.title}’을(를) 독립 작업으로 옮겼어요 (실행 취소 가능)`);
-      }
-    };
+    // 소속 해제와 날짜 변경을 하나의 Undo 단계로 묶는다 (preAction 이 같은 배치 안에서 실행)
+    const detachNow = () => { store.detachItems([item.id]); };
     const msg = kids.length
       ? `‘${item.title}’에는 하위 작업 ${kids.length}개가 있어요. 소속을 해제하면 이 작업과 하위 작업이 함께 독립 작업으로 분리됩니다(하위 관계는 그대로 유지).`
       : `‘${item.title}’의 프로젝트 소속을 해제하고 독립 작업으로 옮길까요?`;
+    const proceed = () => proposeAreaMove(item.id, targetArea, detachNow);
     if (ui && ui.confirm) {
-      ui.confirm({ title: '프로젝트 소속을 해제할까요?', message: msg, confirmLabel: '소속 해제', onConfirm: doDetach });
-    } else doDetach();
+      ui.confirm({ title: '프로젝트 소속을 해제할까요?', message: msg, confirmLabel: '소속 해제', onConfirm: proceed });
+    } else proceed();
   }
 
   function clearNodeDropMarks() {
