@@ -48,8 +48,8 @@ import {
   normalizeTodayLayout,
   DEFAULT_CANVAS_FILTER,
   UI_FONT_SCALES,
-} from './store.js?v=20261228i';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228i';
+} from './store.js?v=20261228j';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228j';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -57,10 +57,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=20261228i';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228i';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228i';
-import { createMobileView } from './mobile.js?v=20261228i';
+} from './sync.js?v=20261228j';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228j';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228j';
+import { createMobileView } from './mobile.js?v=20261228j';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
@@ -2045,7 +2045,7 @@ function layoutTodayWidgets(opts) {
         autoH = true;
       }
     }
-    if (typeof window !== 'undefined') { (window.__dbgL = window.__dbgL || []).push({ k: key, lm: l.manualHeight, lh: l.h, lch: l.contentH, manual, nh: naturalH, h, autoH, ov: !!o.override, sv: !!o.save }); if (window.__dbgL.length > 500) window.__dbgL.shift(); }
+    try { const a = JSON.parse(localStorage.getItem('__diagL') || '[]'); a.push({ k: key, lm: l.manualHeight, lh: l.h, lch: l.contentH, manual, nh: naturalH, h, autoH, ov: !!o.override, sv: !!o.save, dr: !!(o.dragState) }); if (a.length > 600) a.shift(); localStorage.setItem('__diagL', JSON.stringify(a)); } catch (e) {}
     items.push({ key, x, rawY: Number.isFinite(l.y) ? Math.round(l.y) : null, y: Number.isFinite(l.y) ? Math.round(l.y) : null, w, h, autoH, contentH, el });
   }
   const resolved = resolveWidgetOverlaps(items, o.order);
