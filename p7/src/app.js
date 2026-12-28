@@ -40,8 +40,8 @@ import {
   buildNotificationModel,
   NOTIF_STATUS_LABEL,
   notificationChoices,
-} from './store.js?v=1798426007';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=1798426007';
+} from './store.js?v=1798425542';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=1798425542';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -49,10 +49,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=1798426007';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput } from './nlp.js?v=1798426007';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=1798426007';
-import { createMobileView } from './mobile.js?v=1798426007';
+} from './sync.js?v=1798425542';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput } from './nlp.js?v=1798425542';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=1798425542';
+import { createMobileView } from './mobile.js?v=1798425542';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
