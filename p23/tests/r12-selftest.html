@@ -819,8 +819,10 @@ async function run() {
 
   /* ================= J. iPad 가로 1024×768 터치 ================= */
   store.clearAllData();
+  api().canvas.clearSelection();
   await sleep(160);
   const dJ = setupData();
+  api().canvas.clearSelection();
   await sleep(160);
   iframe.style.width = '1024px'; iframe.style.height = '768px';
   W.dispatchEvent(new (win().Event)('resize'));
