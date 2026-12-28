@@ -7887,7 +7887,7 @@ body.today-mode .topbar .settings-popup { top: 10px; right: 0; }
 .today-view .tv-w-add { width: 28px; height: 28px; border-radius: 8px; border: 1px solid #2D343E; background: transparent; color: #A0A8B4; font-size: 16px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .today-view .tv-w-add:hover { color: #D4F875; border-color: #D4F875; background: rgba(212, 248, 117, 0.08); }
 .today-view .tv-w-today .tv-w-ico, .today-view .tv-w-today .tv-w-title { color: #D4F875; }
-.today-view .tv-w-today { border-color: rgba(212, 248, 117, 0.3) !important; background: #1c2325 !important; }
+.today-view .tv-w-today { border-color: rgba(212, 248, 117, 0.3) !important; background: #1C2128 !important; }
 .tv-today-progress { height: 4px; margin: 2px 16px 6px; border-radius: 999px; background: #2d343e; overflow: hidden; }
 .tv-today-progress i { display: block; height: 100%; border-radius: 999px; background: #D4F875; transition: width .65s cubic-bezier(.3, 1, .5, 1); }
 .today-view .tv-board .tv-w-body { padding: 4px 8px 6px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: visible; }
