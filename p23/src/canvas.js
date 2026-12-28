@@ -1297,7 +1297,7 @@ export function createCanvasController({ store, root, ui }) {
     if (!st) return;
     stickyMenuId = null;
     stickyMenuSub = null;
-    const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey);
+    const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode);
     // r12: Shift 다중 선택 — 선택된 노드·위젯·다른 포스트잇도 함께 이동(잠긴 요소 제외)
     const nodeStarts = new Map();
     const widgetStarts = new Map();
@@ -3150,6 +3150,7 @@ export function createCanvasController({ store, root, ui }) {
   let wsPrevOpen = false;
   let wsTitleTimer = null;
   let wsClickSuppressUntil = 0; // 위젯 클릭 직후 노드 완료 토글 중복 방지
+  let multiSelectMode = false; // iPad·터치용 Shift 없는 다중 선택 모드
 
   function isRenderedNode(s, node) {
     if (!node) return false;
@@ -3512,7 +3513,7 @@ export function createCanvasController({ store, root, ui }) {
     if (!t || !t.closest) return;
     const wEl = t.closest('.ws-widget');
     if (!wEl) return;
-    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode) return;
     const key = wEl.dataset.widgetId;
     const ws = workspaceOf(state());
     const w = ws.widgets[key];
@@ -3609,10 +3610,11 @@ export function createCanvasController({ store, root, ui }) {
   function dockZoneAt(clientX, clientY) {
     const vpRect = viewport.getBoundingClientRect();
     const areaRect = root.getBoundingClientRect();
-    const rightEdge = dockRightEl && !dockRightEl.hidden ? dockRightEl.getBoundingClientRect().left : areaRect.right;
-    const bottomEdge = dockBottomEl && !dockBottomEl.hidden ? dockBottomEl.getBoundingClientRect().top : vpRect.bottom;
-    const inRow = clientY >= vpRect.top && clientY <= vpRect.bottom;
-    const inCol = clientX >= vpRect.left && clientX <= vpRect.right;
+    // 화면 가장자리 기준(이미 도킹 영역이 있어도 같은 가장자리로 드래그하면 그 영역에 삽입/재정렬)
+    const rightEdge = areaRect.right;
+    const bottomEdge = areaRect.bottom;
+    const inRow = clientY >= areaRect.top && clientY <= areaRect.bottom;
+    const inCol = clientX >= areaRect.left && clientX <= areaRect.right;
     const dRight = rightEdge - clientX;
     const dBottom = bottomEdge - clientY;
     const zone = WS_WIDGET_DEFAULT.dockZone;
@@ -4535,7 +4537,7 @@ export function createCanvasController({ store, root, ui }) {
     const nodeId = nodeEl.dataset.nodeId;
     const node = state().canvas.nodes[nodeId];
     if (!node) return;
-    const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey);
+    const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode);
     const ids = selection.nodes.has(nodeId) ? Array.from(selection.nodes) : [nodeId];
     const starts = new Map();
     for (const id of ids) {
@@ -4580,7 +4582,7 @@ export function createCanvasController({ store, root, ui }) {
       primary: nodeId,
       additive,
       clickToggleNodeId: additive && o.toggleOnClick ? nodeId : null,
-      clickToggleWidgetId: additive && o.toggleOnClick ? null : null,
+      clickReduceNodeId: o.reduceOnClick ? nodeId : null,
       lastDx: 0,
       lastDy: 0,
       guides: { vx: [], hy: [] },
@@ -5072,7 +5074,7 @@ export function createCanvasController({ store, root, ui }) {
       const wId0 = wsEl0.dataset.widgetId;
       if (target.closest('input, textarea, select, form')) return;
       if (target.closest('[data-ws-act], .ws-item-title, .ws-check, .ws-prev-toggle, .ws-quick-add')) {
-        if (e.shiftKey && !target.closest('input')) {
+        if ((e.shiftKey || multiSelectMode) && !target.closest('input')) {
           e.preventDefault(); e.stopPropagation();
           if (!selection.widgets.has(wId0)) selectWidget(wId0, true);
           else { selection.widgets.delete(wId0); updateSelectionClasses(); }
@@ -5083,7 +5085,7 @@ export function createCanvasController({ store, root, ui }) {
       if (!headEl) { e.stopPropagation(); return; }
       e.preventDefault();
       e.stopPropagation();
-      const additive0 = !!(e.shiftKey || e.ctrlKey || e.metaKey);
+      const additive0 = !!(e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode);
       if (additive0) {
         if (!selection.widgets.has(wId0)) {
           selectWidget(wId0, true);
@@ -5123,7 +5125,7 @@ export function createCanvasController({ store, root, ui }) {
         if (stickyEdit || stickyTitleEdit) commitPendingStickyEdits();
         e.stopPropagation();
         const sid0 = stickyEl.dataset.stickyId;
-        const additiveS = e.shiftKey || e.ctrlKey || e.metaKey;
+        const additiveS = e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode;
         if (additiveS && selection.stickies.has(sid0)) {
           startStickyDrag(e, stickyEl, { toggleOnClick: true });
         } else {
@@ -5165,8 +5167,8 @@ export function createCanvasController({ store, root, ui }) {
       return;
     }
     if (target.closest('.group-box')) return;
-    // 빈 캔버스 + Ctrl/Cmd(또는 Shift) 드래그 → 사각형 박스 선택 (브라우저 기본 선택·컨텍스트 메뉴 차단)
-    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+    // 빈 캔버스 + Ctrl/Cmd(또는 Shift · 다중 선택 모드) 드래그 → 사각형 박스 선택 (브라우저 기본 선택·컨텍스트 메뉴 차단)
+    if (e.ctrlKey || e.metaKey || e.shiftKey || multiSelectMode) {
       e.preventDefault();
       hideContextMenu();
       startMarquee(e);
@@ -5206,7 +5208,7 @@ export function createCanvasController({ store, root, ui }) {
     // 제목 더블클릭 → 편집
 
 
-    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+    if (e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode) {
       e.stopPropagation();
       if (!selection.nodes.has(nodeId)) {
         selectNode(nodeId, true);
@@ -5224,7 +5226,8 @@ export function createCanvasController({ store, root, ui }) {
       hideEdgeMenu();
       updateSelectionClasses();
     }
-    startNodeDrag(e, nodeEl);
+    const otherSelected = selection.nodes.size + selection.stickies.size + selection.widgets.size > 1;
+    startNodeDrag(e, nodeEl, { reduceOnClick: selection.nodes.has(nodeId) && otherSelected });
   }
 
   function cancelConnect(reason) {
@@ -5635,6 +5638,11 @@ export function createCanvasController({ store, root, ui }) {
       if (!d.moved && d.clickToggleNodeId) {
         selection.nodes.delete(d.clickToggleNodeId);
         updateSelectionClasses();
+        renderQuickbar();
+        return;
+      }
+      if (!d.moved && d.clickReduceNodeId) {
+        selectNode(d.clickReduceNodeId, false);
         renderQuickbar();
         return;
       }
@@ -6824,7 +6832,7 @@ export function createCanvasController({ store, root, ui }) {
   function onNodeClick(e) {
     const nodeEl = e.target.closest('.node');
     if (!nodeEl) return;
-    if (e.shiftKey || e.ctrlKey || e.metaKey) return; // Shift 다중 선택 클릭은 완료 처리하지 않는다
+    if (e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode) return; // 다중 선택 클릭은 완료 처리하지 않는다
     // 방금 노드를 드래그로 옮겼다면 그 뒤 따라오는 click 은 무시(완료 토글 방지)
     if (lastNodeDragMovedAt && Date.now() - lastNodeDragMovedAt < 120) return;
     const nodeId = nodeEl.dataset.nodeId;
@@ -7524,6 +7532,10 @@ export function createCanvasController({ store, root, ui }) {
   /* --------------------------------- events ------------------------------- */
 
   viewport.addEventListener('pointerdown', onPointerDown);
+  {
+    const multiBtn = typeof document !== 'undefined' && document.getElementById ? document.getElementById('btn-multi-select') : null;
+    if (multiBtn) multiBtn.addEventListener('click', () => api.toggleMultiSelect());
+  }
   // r12: 도킹 패널(화면 좌표 고정)도 같은 포인터 제스처 처리기를 사용한다
   if (dockRightEl) dockRightEl.addEventListener('pointerdown', onPointerDown);
   if (dockBottomEl) dockBottomEl.addEventListener('pointerdown', onPointerDown);
@@ -7806,6 +7818,17 @@ export function createCanvasController({ store, root, ui }) {
     render,
     fitView,
     selectWidget,
+    toggleMultiSelect(force) {
+      multiSelectMode = typeof force === 'boolean' ? force : !multiSelectMode;
+      if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('ws-multi-mode', multiSelectMode);
+      if (quickbarEl) quickbarEl.hidden = true;
+      const btn = typeof document !== 'undefined' ? document.getElementById('btn-multi-select') : null;
+      if (btn) { btn.setAttribute('aria-pressed', String(multiSelectMode)); btn.classList.toggle('active', multiSelectMode); }
+      if (multiSelectMode) { selection.edges.clear(); updateSelectionClasses(); }
+      if (ui && ui.toast) ui.toast(multiSelectMode ? '다중 선택 모드 — 요소를 눌러 선택/해제하고, 선택된 요소를 끌면 함께 이동해요. (Esc 또는 버튼으로 종료)' : '다중 선택 모드를 종료했어요.');
+      return multiSelectMode;
+    },
+    isMultiSelectMode: () => multiSelectMode,
     focusWidgetItem(itemId) { return focusWidgetItems([itemId], {}); },
     getWorkspaceState() { return JSON.parse(JSON.stringify(workspaceOf(state()))); },
     getWidgetScreenRect(widgetId) {
@@ -8029,10 +8052,11 @@ export function createCanvasController({ store, root, ui }) {
           clearFocusState();
           return true;
         }
-        if (selection.nodes.size || selection.edges.size || selection.stickies.size) {
+        if (selection.nodes.size || selection.edges.size || selection.stickies.size || selection.widgets.size) {
           clearSelection();
           return true;
         }
+        if (multiSelectMode) { api.toggleMultiSelect(false); return true; }
         return false;
       }
       const key = e.key.toLowerCase();

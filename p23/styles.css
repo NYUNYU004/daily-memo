@@ -8654,3 +8654,11 @@ body.mobile-mode .ws-widget { box-shadow: none; }
 
 /* 오늘 보기·모바일에서는 캔버스 전용 레일/도크가 숨겨진다 */
 body.today-mode .cv-nav { display: none; }
+
+
+/* r12: 기본 캔버스 스테이지 레이아웃(모바일 캔버스 탭 포함) · 다중 선택 모드 */
+.canvas-area { flex-direction: row; }
+.canvas-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+body.ws-multi-mode .node.selected, body.ws-multi-mode .ws-widget.selected, body.ws-multi-mode .sticky.selected { outline: 1.5px dashed #D4F875; outline-offset: 2px; }
+body.ws-multi-mode #canvas-viewport { cursor: crosshair; }
+body.ws-multi-mode #btn-multi-select { background: rgba(212, 248, 117, 0.14) !important; border-color: rgba(212, 248, 117, 0.65) !important; color: #D4F875 !important; }
