@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r10-20261228b';
-import { parseExternalTextLines } from './nlp.js?v=r10-20261228b';
+} from './store.js?v=r11-20261228a';
+import { parseExternalTextLines } from './nlp.js?v=r11-20261228a';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -214,10 +214,15 @@ export function createCanvasController({ store, root, ui }) {
     const zoomHit = Math.min(2.2, Math.max(1, 1 / Math.max(0.05, v.zoom)));
     world.style.setProperty('--zoom-hit', String(Math.round(zoomHit * 1000) / 1000));
     // Semantic Zoom (3-5): 축소/보통/확대 단계를 캔버스 루트에 표시 — 데이터·좌표는 변하지 않는다
+    const prevLevel = root.dataset.zoomLevel;
     const level = v.zoom < 0.6 ? 'far' : v.zoom > 1.15 ? 'near' : 'mid';
     root.dataset.zoomLevel = level;
     root.classList.toggle('zoom-far', level === 'far');
     root.classList.toggle('zoom-near', level === 'near');
+    // 줌 단계가 바뀌면 CSS(zoom-far 등)로 노드 DOM 높이가 달라질 수 있다(핀치·카메라 이동 중에는
+    // renderNodes 를 다시 부르지 않는다). 클래스 적용 직후 실제 DOM 크기를 다시 재어 두지 않으면
+    // renderEdges 가 이전 배율의 캐시된 높이로 포트를 계산해 연결선이 포트에서 어긋난다.
+    if (prevLevel !== level) measureSizesFromDom();
     const zoomLabel = root.querySelector('#zoom-label');
     if (zoomLabel) zoomLabel.textContent = Math.round(v.zoom * 100) + '%';
     const grid = root.querySelector('#canvas-viewport');
@@ -234,11 +239,65 @@ export function createCanvasController({ store, root, ui }) {
     return { dx: 0, dy: 0 };
   }
 
+  /** 현재 줌 배율에서 DOM 이 실제로 그려낸 카드·포스트잇 크기(world 단위, 소수 유지)를 다시 측정한다.
+   *  offsetWidth/Height 는 정수 반올림 + CSS 변환(scale)과 무관한 레이아웃 값을 주므로
+   *  getBoundingClientRect()/zoom 으로 실제 렌더 크기를 읽어 포트 중심(y + h/2)과 연결선이 1px 이내로 맞게 한다. */
+  function measureSizesFromDom() {
+    if (!nodeLayer) return false;
+    const z = Math.max(0.05, currentView().zoom || 1);
+    let changed = false;
+    const round2 = (v) => Math.round(v * 100) / 100;
+    nodeLayer.querySelectorAll('.node[data-node-id]').forEach((el) => {
+      const id = el.dataset.nodeId;
+      if (!id) return;
+      let w = 0, h = 0;
+      const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (r && r.width > 1 && r.height > 1) { w = r.width / z; h = r.height / z; }
+      else if (el.offsetWidth && el.offsetHeight) { w = el.offsetWidth; h = el.offsetHeight; }
+      else return; // display:none 등으로 측정 불가한 노드는 기존 크기 유지
+      const old = sizes.get(id);
+      const nw = round2(w), nh = round2(h);
+      if (!old || Math.abs(old.w - nw) > 0.01 || Math.abs(old.h - nh) > 0.01) {
+        sizes.set(id, { w: nw, h: nh });
+        changed = true;
+      }
+    });
+    if (stickyLayer) {
+      stickyLayer.querySelectorAll('.sticky[data-sticky-id]').forEach((el) => {
+        const id = el.dataset.stickyId;
+        if (!id) return;
+        let w = 0, h = 0;
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (r && r.width > 1 && r.height > 1) { w = r.width / z; h = r.height / z; }
+        else if (el.offsetWidth && el.offsetHeight) { w = el.offsetWidth; h = el.offsetHeight; }
+        else return;
+        const old = stickySizes.get(id);
+        const nw = round2(w), nh = round2(h);
+        if (!old || Math.abs(old.w - nw) > 0.01 || Math.abs(old.h - nh) > 0.01) {
+          stickySizes.set(id, { w: nw, h: nh });
+          changed = true;
+        }
+      });
+    }
+    return changed;
+  }
+
   function getNodeRect(nodeId) {
-    const n = state().canvas.nodes[nodeId];
+    let n = state().canvas.nodes[nodeId];
     if (!n) return null;
+    let sz = sizes.get(nodeId);
+    if (!sz) {
+      // 아직 측정 전이면 DOM 에서 바로 읽는다
+      const el = nodeLayer.querySelector(`.node[data-node-id="${nodeId}"]`);
+      if (el && el.getBoundingClientRect) {
+        const rr = el.getBoundingClientRect();
+        const zz = Math.max(0.05, currentView().zoom || 1);
+        if (rr.width > 1 && rr.height > 1) sz = { w: rr.width / zz, h: rr.height / zz };
+      }
+      sz = sz || { w: 300, h: 130 };
+      sizes.set(nodeId, sz);
+    }
     const d = getDelta(nodeId);
-    const sz = sizes.get(nodeId) || { w: 300, h: 130 };
     // CSS 로 적용되는 호버(-2px)·선택(-5px) 리프트를 연결선 좌표에도 반영해 포트·연결선을 정확히 일치시킨다
     const dragging = !!(drag && drag.kind === 'nodes' && drag.starts && drag.starts.has(nodeId));
     const lift = dragging ? 0 : selection.nodes.has(nodeId) ? -5 : hoverNodeId === nodeId ? -2 : 0;
@@ -741,8 +800,14 @@ export function createCanvasController({ store, root, ui }) {
       nodeLayer.appendChild(nodeEl);
       if (hidden) { nodeEl.style.display = ''; nodeEl.style.visibility = 'hidden'; }
       const oldSize = sizes.get(node.id);
-      if (nodeEl.offsetWidth && nodeEl.offsetHeight) sizes.set(node.id, { w: nodeEl.offsetWidth, h: nodeEl.offsetHeight });
-      else if (!oldSize) sizes.set(node.id, { w: isProject ? 420 : LAYOUT.nodeW, h: LAYOUT.nodeH });
+      if (nodeEl.offsetWidth && nodeEl.offsetHeight) {
+        // 실제 렌더 크기(소수 포함)로 측정 — offsetHeight 정수 반올림으로 포트 중심이 어긋나지 않게
+        const rr = nodeEl.getBoundingClientRect ? nodeEl.getBoundingClientRect() : null;
+        const zz = Math.max(0.05, currentView().zoom || 1);
+        const mw = rr && rr.width > 1 ? rr.width / zz : nodeEl.offsetWidth;
+        const mh = rr && rr.height > 1 ? rr.height / zz : nodeEl.offsetHeight;
+        sizes.set(node.id, { w: Math.round(mw * 100) / 100, h: Math.round(mh * 100) / 100 });
+      } else if (!oldSize) sizes.set(node.id, { w: isProject ? 420 : LAYOUT.nodeW, h: LAYOUT.nodeH });
       if (hidden) { nodeEl.style.display = 'none'; nodeEl.style.visibility = ''; }
     }
 
@@ -993,7 +1058,13 @@ export function createCanvasController({ store, root, ui }) {
       }
 
       stickyLayer.appendChild(elSt);
-      stickySizes.set(st.id, { w: elSt.offsetWidth || st.w, h: elSt.offsetHeight || (collapsed ? 48 : st.h) });
+      {
+        const rr = elSt.getBoundingClientRect ? elSt.getBoundingClientRect() : null;
+        const zz = Math.max(0.05, currentView().zoom || 1);
+        const sw = rr && rr.width > 1 ? Math.round((rr.width / zz) * 100) / 100 : (elSt.offsetWidth || st.w);
+        const sh = rr && rr.height > 1 ? Math.round((rr.height / zz) * 100) / 100 : (elSt.offsetHeight || (collapsed ? 48 : st.h));
+        stickySizes.set(st.id, { w: sw, h: sh });
+      }
       if (isFocusRevealed(st.attachedNodeId || '') || isStickyFocusRevealed(st.id)) elSt.classList.add('focus-temp');
       if (focusState && focusState.glowStickyIds && focusState.glowStickyIds.has(st.id)) elSt.classList.add('focus-glow');
     }
@@ -1049,6 +1120,7 @@ export function createCanvasController({ store, root, ui }) {
         class: 'sticky-link',
         x1: Math.round(pt.x1), y1: Math.round(pt.y1), x2: Math.round(pt.x2), y2: Math.round(pt.y2),
         stroke: c.border,
+        'vector-effect': 'non-scaling-stroke',
       });
       stickyLinkLayer.appendChild(line);
     }
@@ -2139,8 +2211,10 @@ export function createCanvasController({ store, root, ui }) {
       const cls = `edge edge-${e.type}` + (selection.edges.has(e.id) ? ' selected' : '') + (emphasis.has(e.id) ? ' edge-emphasis' : '') + (isFocus ? ' edge-focus' : '') + (dTrunk ? ' edge-trunk' : '');
       const g = svgEl('g', { class: cls, 'data-edge-id': e.id, 'data-type': e.type });
       const lineD = routeD.get(e.id) || roundedPathD(edgePath(item.a, item.b, obstacles).d, 10);
-      const hit = svgEl('path', { d: lineD, class: 'edge-hit' });
-      const line = svgEl('path', { d: lineD, class: 'edge-line' });
+      // vector-effect: non-scaling-stroke — 줌 배율과 무관하게 선 두께를 화면 기준(px)으로 유지해
+      // 축소 시 선이 1px 미만으로 얇아지거나 서브픽셀에 걸려 끊겨 보이지 않게 한다.
+      const hit = svgEl('path', { d: lineD, class: 'edge-hit', 'vector-effect': 'non-scaling-stroke' });
+      const line = svgEl('path', { d: lineD, class: 'edge-line', 'vector-effect': 'non-scaling-stroke' });
       g.appendChild(hit);
       g.appendChild(line);
       edgeLayer.appendChild(g);
@@ -2181,7 +2255,7 @@ export function createCanvasController({ store, root, ui }) {
     tempLayer.innerHTML = '';
     if (connecting) {
       const d = `M ${connecting.x1} ${connecting.y1} C ${connecting.x1 + 90} ${connecting.y1}, ${connecting.x2 - 90} ${connecting.y2}, ${connecting.x2} ${connecting.y2}`;
-      const p = svgEl('path', { d, class: `temp-edge type-${resolveCanvasConnectionType(state(), connecting.fromItemId, null, connecting.type)}` });
+      const p = svgEl('path', { d, class: `temp-edge type-${resolveCanvasConnectionType(state(), connecting.fromItemId, null, connecting.type)}`, 'vector-effect': 'non-scaling-stroke' });
       tempLayer.appendChild(p);
     }
   }
