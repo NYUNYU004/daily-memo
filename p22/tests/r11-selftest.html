@@ -337,27 +337,33 @@ async function run() {
     const st = S();
     const v = st.canvas.view;
     const vpr = doc().getElementById('canvas-viewport').getBoundingClientRect();
-    const world = (el) => { const r = el.getBoundingClientRect(); return { x: (r.left + r.width / 2 - vpr.left - v.panX) / v.zoom, y: (r.top + r.height / 2 - vpr.top - v.panY) / v.zoom }; };
-    const portPts = [];
+    // 포트 중심을 '화면 픽셀' 좌표로 측정 — 연결선 끝점도 화면 좌표로 변환해 눈에 보이는 어긋남(px)을 반영
+    const portScreen = [];
     for (const n of Object.values(st.canvas.nodes)) {
       const el = doc().querySelector(`.node[data-node-id="${n.id}"]`);
       if (!el) continue;
-      for (const sel of ['.port-in', '.port-out']) { const pe = el.querySelector(sel); if (pe) portPts.push(world(pe)); }
+      for (const sel of ['.port-in', '.port-out']) {
+        const pe = el.querySelector(sel);
+        if (!pe) continue;
+        const pr = pe.getBoundingClientRect();
+        portScreen.push({ x: pr.left + pr.width / 2 - vpr.left, y: pr.top + pr.height / 2 - vpr.top });
+      }
     }
     let maxErr = 0, count = 0, widths = new Set(), ve = new Set();
     for (const g of doc().querySelectorAll('#edge-layer .edge')) {
       const p = g.querySelector('.edge-line');
       const nums = p.getAttribute('d').match(/-?\d+(\.\d+)?/g).map(Number);
-      const s = { x: nums[0], y: nums[1] }, e = { x: nums[nums.length - 2], y: nums[nums.length - 1] };
-      const errS = Math.min(...portPts.map((q) => Math.hypot(q.x - s.x, q.y - s.y)));
-      const errE = Math.min(...portPts.map((q) => Math.hypot(q.x - e.x, q.y - e.y)));
+      const s = { x: nums[0] * v.zoom + v.panX, y: nums[1] * v.zoom + v.panY };
+      const e = { x: nums[nums.length - 2] * v.zoom + v.panX, y: nums[nums.length - 1] * v.zoom + v.panY };
+      const errS = Math.min(...portScreen.map((q) => Math.hypot(q.x - s.x, q.y - s.y)));
+      const errE = Math.min(...portScreen.map((q) => Math.hypot(q.x - e.x, q.y - e.y)));
       maxErr = Math.max(maxErr, errS, errE); count++;
       const c = cs(p); widths.add(c.strokeWidth); ve.add(c.vectorEffect);
     }
     return { z: v.zoom, level: doc().getElementById('canvas-area').dataset.zoomLevel, maxErr: +maxErr.toFixed(2), count, widths: [...widths].join(','), ve: [...ve].join(','), nodeH: Math.round(doc().querySelector('.node').offsetHeight) };
   };
   const probes = [1, 0.7, 0.5, 0.35].map(edgeProbe);
-  add('J1. 줌 100/70/50/35% 모두 연결선 끝점 = 포트 중심(오차 ≤ 1px, world 단위)', probes.every((r) => r.count >= 1 && r.maxErr <= 1), probes.map((r) => `${Math.round(r.z * 100)}%:${r.maxErr}px`).join(' '));
+  add('J1. 줌 100/70/50/35% 모두 연결선 끝점 = 포트 중심(화면 기준 오차 ≤ 1px)', probes.every((r) => r.count >= 1 && r.maxErr <= 1), probes.map((r) => `${Math.round(r.z * 100)}%:${r.maxErr}px`).join(' '));
   add('J2. 축소 배율에서도 선 두께 화면 기준 2px 유지(non-scaling-stroke)', probes.every((r) => r.ve === 'non-scaling-stroke' && r.widths === '2px'), probes.map((r) => r.widths + '/' + r.ve).join(' '));
   add('J3. semantic zoom 단계 전환(100% mid → 50%·35% far) 시 카드 높이 변화 후에도 재정렬', probes[0].level === 'mid' && probes[2].level === 'far' && probes[2].nodeH !== probes[0].nodeH && probes[2].maxErr <= 1, `nodeH ${probes[0].nodeH}→${probes[2].nodeH} / err ${probes[2].maxErr}`);
   // 선택 노드(리프트 -5px)에서도 포트 정렬 유지
