@@ -620,18 +620,20 @@
         const doneItem = itemByTitle('미니멀 UI 시안 검토');
         store.setDoneDisplay('hide');
         await sleep(160);
+        const doneNodeId = nodeOf(doneItem.id) ? nodeOf(doneItem.id).id : null;
+        const doneEl = () => (doneNodeId ? nodeEl(doneNodeId) : null);
         const hiddenInLeft = !doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`);
-        const hiddenOnCanvas = !nodeEl(nodeOf(doneItem.id)) || nodeEl(nodeOf(doneItem.id)).style.display === 'none' || !nodeEl(nodeOf(doneItem.id)).offsetParent;
+        const hiddenOnCanvas = !doneEl() || doneEl().style.display === 'none';
         let dimErr = '';
         try { store.setDoneDisplay('dim'); } catch (e) { dimErr = String(e && e.stack || e); }
         await sleep(160);
         const layerCount = doc.querySelectorAll('#node-layer .node').length;
-        const shownAgain = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`) && !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
+        const shownAgain = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`) && !!doneEl() && doneEl().style.display !== 'none';
         const shownLeft = !!doc.querySelector(`#left-scroll .row[data-item-id="${doneItem.id}"]`);
-        const shownNode = !!nodeEl(nodeOf(doneItem.id)) && nodeEl(nodeOf(doneItem.id)).style.display !== 'none';
+        const shownNode = !!doneEl() && doneEl().style.display !== 'none';
         const nodePresent = !!nodeOf(doneItem.id);
-        const elPresent = nodePresent && !!nodeEl(nodeOf(doneItem.id));
-        const dispNow = elPresent ? nodeEl(nodeOf(doneItem.id)).style.display : 'no-el';
+        const elPresent = nodePresent && !!doneEl();
+        const dispNow = elPresent ? doneEl().style.display : 'no-el';
         add('E5 완료 작업 숨기기 필터: 명시적으로 선택한 경우에만 목록·캔버스에서 숨김, 해제 시 복귀', hiddenInLeft && hiddenOnCanvas && shownLeft && shownNode, JSON.stringify({ hiddenInLeft, hiddenOnCanvas, shownLeft, shownNode, nodePresent, elPresent, dispNow, layerCount, dimErr, sameDoc: doc === iframe.contentDocument, doneDisplay: store.getState().settings.doneDisplay }));
         // E6 새로고침(iframe 재로드) 후 메모·부착·상대좌표·접기·정렬 유지
         await reset();
