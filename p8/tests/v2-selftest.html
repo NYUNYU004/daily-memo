@@ -1087,6 +1087,104 @@
           add('K7 전체 실행 중 치명적 오류 없음', errors.length === 0, errors.join(' | '));
         } catch (e) { add('K 그룹 예외 없음', false, e && e.stack ? e.stack.slice(0, 300) : e); }
 
+        // ================= L. related 자동 정렬 · 포트 정렬/상하 직결/좌측 포트 드래그 =================
+        grp('L. related·sequence 자동 정렬 · 포트 정중앙/상하 포트 · 좌측 포트 드래그 연결');
+        try {
+          await fresh('canvas');
+          const LP = store.addItem({ title: 'L 프로젝트', category: 'project' }).id;
+          const LC = store.addSubtask(LP, 'L 하위').item.id;
+          const LQ = store.addItem({ title: 'L 관련 프로젝트', category: 'project' }).id;
+          const LT = store.addItem({ title: 'L 관련 작업' }).id;
+          const LI = store.addItem({ title: 'L 독립' }).id;
+          const nLP = store.placeOnCanvas(LP, 72, 72);
+          const nLC = store.placeOnCanvas(LC, 200, 72);
+          const nLQ = store.placeOnCanvas(LQ, 72, 420);
+          const nLT = store.placeOnCanvas(LT, 72, 880);
+          const nLI = store.placeOnCanvas(LI, 480, 880);
+          store.tryAddEdge(LP, LQ, 'related');
+          store.tryAddEdge(LT, LP, 'related');
+          store.setNodeLocked(nLP.id, true);
+          await sleep(100);
+          const edgesL0 = JSON.stringify(store.getState().edges);
+          canvas.runAutoArrange(); await sleep(380);
+          const NL = store.getState().canvas.nodes;
+          const szL = canvas.getNodeSizes();
+          add('L1 related 연결된 프로젝트가 좌→우 다른 열(≥160)', NL[nLQ.id].x >= NL[nLP.id].x + szL[nLP.id].w + 160, NL[nLP.id].x + '→' + NL[nLQ.id].x);
+          add('L2 related 연결된 작업이 프로젝트 오른쪽 열(≥160)로 합류', NL[nLT.id].x >= NL[nLP.id].x + szL[nLP.id].w + 160, 'right=' + (NL[nLP.id].x + szL[nLP.id].w) + ' t.x=' + NL[nLT.id].x);
+          add('L3 자동 정렬이 state.edges 를 변경하지 않음', JSON.stringify(store.getState().edges) === edgesL0);
+          const projBottomL = Math.max(NL[nLP.id].y + szL[nLP.id].h, NL[nLC.id].y + szL[nLC.id].h, NL[nLQ.id].y + szL[nLQ.id].h, NL[nLT.id].y + szL[nLT.id].h);
+          add('L4 독립 작업은 프로젝트 영역 아래로 분리', NL[nLI.id].y >= projBottomL + 200 - 1, 'IND y=' + NL[nLI.id].y + ' bottom=' + projBottomL);
+
+          // 포트 원이 카드 정중앙(50%)에 위치
+          const elLPL = $(`.node[data-node-id="${nLP.id}"]`);
+          const rCardL = rect(elLPL);
+          const cyL = (r) => r.top + r.height / 2;
+          const outRL = rect(elLPL.querySelector('.port-out'));
+          const inRL = rect(elLPL.querySelector('.port-in'));
+          add('L5 좌/우 포트 원이 카드 세로 정중앙과 일치', Math.abs(cyL(outRL) - (rCardL.top + rCardL.height / 2)) <= 1.5 && Math.abs(cyL(inRL) - (rCardL.top + rCardL.height / 2)) <= 1.5, JSON.stringify({ card: rCardL.top + rCardL.height / 2, out: cyL(outRL), in: cyL(inRL) }));
+          const topRawL = rect(elLPL.querySelector('.port-top'));
+          const botRawL = rect(elLPL.querySelector('.port-bottom'));
+          const cxL = (r) => r.left + r.width / 2;
+          add('L6 상/하단 포트가 카드 가로 정중앙에 존재(평상시 숨김)', !!elLPL.querySelector('.port-top') && !!elLPL.querySelector('.port-bottom') && Math.abs(cxL(topRawL) - (rCardL.left + rCardL.width / 2)) <= 1.5 && Math.abs(cxL(botRawL) - (rCardL.left + rCardL.width / 2)) <= 1.5 && cs(elLPL.querySelector('.port-top'), 'opacity') === '0', cs(elLPL.querySelector('.port-top'), 'opacity'));
+
+          // 같은 x 열 위아래 → 하단 중앙 → 상단 중앙 직결 + 상/하단 포트 표시
+          store.moveNodes([{ nodeId: nLT.id, x: NL[nLP.id].x, y: NL[nLP.id].y + szL[nLP.id].h + 80 }], { checkpoint: true });
+          await sleep(160);
+          const NL2 = store.getState().canvas.nodes;
+          const gLT = $$('#edge-layer .edge').find((g) => { const e = store.getState().edges.find((x) => x.id === g.dataset.edgeId); return e && e.type === 'related' && ((e.from === LT && e.to === LP) || (e.from === LP && e.to === LT)); });
+          const dLT = gLT ? gLT.querySelector('.edge-line').getAttribute('d') : '';
+          const ptsLT = (dLT.match(/[ML]\s*-?[\d.]+\s+-?[\d.]+/g) || []).map((s) => s.trim().split(/\s+/).slice(1).map(Number));
+          const startOkL = ptsLT.length > 1 && Math.abs(ptsLT[0][0] - (NL2[nLP.id].x + szL[nLP.id].w / 2)) <= 1 && Math.abs(ptsLT[0][1] - (NL2[nLP.id].y + szL[nLP.id].h)) <= 1;
+          const lastL = ptsLT[ptsLT.length - 1] || [0, 0];
+          const endOkL = ptsLT.length > 1 && Math.abs(lastL[0] - (NL2[nLT.id].x + szL[nLT.id].w / 2)) <= 1 && Math.abs(lastL[1] - NL2[nLT.id].y) <= 1;
+          const elLPnow = $(`.node[data-node-id="${nLP.id}"]`);
+          const elLTnow = $(`.node[data-node-id="${nLT.id}"]`);
+          add('L7 위아래 노드 → 하단 중앙 → 상단 중앙 직결 + 상/하단 포트 표시', startOkL && endOkL && elLPnow.classList.contains('port-on-bottom') && elLTnow.classList.contains('port-on-top'), dLT);
+
+          // 왼쪽 포트(.port-in)에서 드래그 연결 시작 → 상대 → 이 노드 방향 related 연결
+          await fresh('canvas');
+          const allIdsL = Object.keys(store.getState().items);
+          store.deleteItems(allIdsL, { withDescendants: true });
+          await sleep(100);
+          store.setConnectType('related');
+          const M1 = store.addItem({ title: 'L 좌포트 A', category: 'work' }).id;
+          const M2 = store.addItem({ title: 'L 좌포트 B', category: 'work' }).id;
+          const nM1 = store.placeOnCanvas(M1, 200, 200);
+          const nM2 = store.placeOnCanvas(M2, 700, 200);
+          await sleep(160);
+          const elM1 = $(`.node[data-node-id="${nM1.id}"]`);
+          const elM2 = $(`.node[data-node-id="${nM2.id}"]`);
+          const pinM = elM1.querySelector('.port-in');
+          const rpM = rect(pinM), rbM = rect(elM2);
+          pe('pointerdown', pinM, rpM.left + rpM.width / 2, rpM.top + rpM.height / 2, { pointerId: 71 });
+          pe('pointermove', win, rbM.left + rbM.width / 2, rbM.top + rbM.height / 2, { pointerId: 71 });
+          pe('pointerup', win, rbM.left + rbM.width / 2, rbM.top + rbM.height / 2, { pointerId: 71 });
+          await sleep(140);
+          const eM = store.getState().edges.find((e) => (e.from === M1 && e.to === M2) || (e.from === M2 && e.to === M1));
+          add('L8 왼쪽 포트에서 드래그 연결 시작 → 상대→이 노드 방향 related 연결', !!eM && eM.type === 'related' && eM.from === M2 && eM.to === M1, eM ? store.getState().items[eM.from].title + ' → ' + store.getState().items[eM.to].title : 'none');
+
+          // 하단 포트(.port-bottom)에서 빈 캔버스로 드래그 → 아래 방향 새 노드 + 연결
+          const beforeL = Object.keys(store.getState().items).length;
+          const pbM = elM1.querySelector('.port-bottom');
+          const rpb = rect(pbM);
+          const vrL = rect($('#canvas-viewport'));
+          const dropXL = vrL.left + vrL.width * 0.55, dropYL = vrL.top + vrL.height * 0.75;
+          pe('pointerdown', pbM, rpb.left + rpb.width / 2, rpb.top + rpb.height / 2, { pointerId: 72 });
+          pe('pointermove', win, dropXL - 30, dropYL - 30, { pointerId: 72 });
+          pe('pointermove', win, dropXL, dropYL, { pointerId: 72 });
+          pe('pointerup', win, dropXL, dropYL, { pointerId: 72 });
+          await sleep(180);
+          const stL = store.getState();
+          const newL = Object.values(stL.items).find((i) => i.title === '새 작업');
+          const newNL = newL ? Object.values(stL.canvas.nodes).find((n) => n.itemId === newL.id) : null;
+          const eBottom = newL ? stL.edges.find((e) => e.from === M1 && e.to === newL.id) : null;
+          add('L9 하단 포트에서 빈 캔버스로 드래그 → 아래 방향 새 노드 생성 + A→새 노드 연결', Object.keys(stL.items).length === beforeL + 1 && !!newL && !!newNL && newNL.y >= stL.canvas.nodes[nM1.id].y + 100 && !!eBottom, JSON.stringify({ newY: newNL && newNL.y, aY: stL.canvas.nodes[nM1.id].y, edge: !!eBottom }));
+          const inpL = $('.node-title-input');
+          if (inpL) inpL.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await sleep(60);
+          add('L10 전체 실행 중 치명적 오류 없음(L)', errors.length === 0, errors.join(' | '));
+        } catch (e) { add('L 그룹 예외 없음', false, e && e.stack ? e.stack.slice(0, 300) : e); }
+
         summaryEl.textContent = `통과 ${passed} · 실패 ${failed}`;
         window.__v2done = { passed, failed, total: passed + failed };
       }
