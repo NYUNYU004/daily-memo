@@ -63,6 +63,12 @@ const projB = store.addItem({ title: '프로젝트 B', category: 'project', type
 const todayTask = store.addItem({ title: '오늘 작업', category: 'life', dueAt: today, source: 'manual' });
 const upTask = store.addItem({ title: '예정 작업', category: 'life', dueAt: dayAfter, source: 'manual' });
 const undatedTask = store.addItem({ title: '미정 작업', category: 'life', source: 'manual' });
+store.placeOnCanvas(projA.id, 100, 100);
+store.placeOnCanvas(projB.id, 100, 400);
+store.placeOnCanvas(childA2.id, 600, 100);
+store.placeOnCanvas(todayTask.id, 100, 700);
+store.placeOnCanvas(upTask.id, 450, 700);
+store.placeOnCanvas(undatedTask.id, 800, 700);
 store.autoArrange({});
 store.ensureIndependentNodes({});
 store.autoArrange({});
@@ -114,7 +120,7 @@ const settle = () => { canvas.render(); };
 
 try {
   // ---------- sanity ----------
-  check('초기 배치: 프로젝트 2 + 독립 3, 줌 0.55', Object.keys(S().canvas.nodes).length === 7 && S().canvas.view.zoom === 0.55, 'nodes=' + Object.keys(S().canvas.nodes).length);
+  check('초기 배치: 프로젝트 2 + 하위 노드 1 + 독립 3 = 6, 줌 0.55', Object.keys(S().canvas.nodes).length === 6 && S().canvas.view.zoom === 0.55, 'nodes=' + Object.keys(S().canvas.nodes).length);
   check('영역 분류: A하위들은 projects · 오늘/예정/미정 작업은 각 영역', canvasAreaOfItem(S(), childA1.id, today) === 'projects' && canvasAreaOfItem(S(), childA2.id, today) === 'projects' && canvasAreaOfItem(S(), todayTask.id, today) === 'today' && canvasAreaOfItem(S(), upTask.id, today) === 'upcoming' && canvasAreaOfItem(S(), undatedTask.id, today) === 'undated');
   check('내부 체크리스트(노드 없음) 확인', !nodeOfItem(childA1.id) && !!nodeOfItem(childA2.id));
 
@@ -200,7 +206,7 @@ try {
     const st = S();
     const parents = st.edges.filter((e) => e.type === 'parent_child' && e.to === childA3.id).map((e) => e.from);
     check('④ 상위가 프로젝트 B로 변경(기존 A 제거)', parents.length === 1 && parents[0] === projB.id, JSON.stringify(parents));
-    check('④ 양쪽 진행률 갱신(A 1/1 · B 2/2)', getProjectProgress(S(), projA.id).total === 1 && getProjectProgress(S(), projB.id).total === 2, getProjectProgress(S(), projA.id).total + '/' + getProjectProgress(S(), projB.id).total);
+    check('④ 양쪽 진행률 갱신(A 하위 없음 0 · B 2)', getProjectProgress(S(), projA.id).total === 0 && getProjectProgress(S(), projB.id).total === 2, getProjectProgress(S(), projA.id).total + '/' + getProjectProgress(S(), projB.id).total);
     check('④ 줌 유지', S().canvas.view.zoom === before.zoom);
     settle();
     check('④ 노드 1개 · 프로젝트 영역', Object.values(S().canvas.nodes).filter((x) => x.itemId === childA3.id).length === 1 && canvasAreaOfItem(S(), childA3.id, today) === 'projects');
@@ -217,7 +223,7 @@ try {
     const st = S();
     check('⑤ 내부 체크리스트로 변환: 노드 제거 · 같은 itemId', !nodeOfItem(upTask.id) && st.items[upTask.id] && st.items[upTask.id].title === '예정 작업');
     check('⑤ 프로젝트 A 하위(parent_child) 편입', st.edges.some((e) => e.type === 'parent_child' && e.from === projA.id && e.to === upTask.id));
-    check('⑤ 진행률 분모 증가(A 2개)', getProjectProgress(S(), projA.id).total === 2, 'total=' + getProjectProgress(S(), projA.id).total);
+    check('⑤ 진행률 분모 반영(A 1개)', getProjectProgress(S(), projA.id).total === 1, 'total=' + getProjectProgress(S(), projA.id).total);
     check('⑤ 좌측 모델에서도 프로젝트 하위 · 예정 목록에서 제외', buildUnifiedLeftModel(S(), today).projects[0].children.some((c) => c.item.id === upTask.id) && !buildUnifiedLeftModel(S(), today).upcoming.some((i) => i.id === upTask.id));
     check('⑤ 줌 유지', S().canvas.view.zoom === before.zoom);
   }
@@ -355,6 +361,7 @@ try {
 
     // 실제 크기로 겹침 없음(노드 rect 간 간섭 검사 — 프로젝트 vs 독립 작업 포함)
     store.autoArrange({});
+    settle();
     const rects = [];
     for (const nn of Object.values(S().canvas.nodes)) {
       const el = nodeEl(nn.id);
