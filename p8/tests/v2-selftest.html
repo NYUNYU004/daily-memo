@@ -1188,7 +1188,9 @@
 
           // 하단 포트(.port-bottom)에서 빈 캔버스로 드래그 → 아래 방향 새 노드 + 연결
           const beforeL = Object.keys(store3.getState().items).length;
-          const pbM = elM1.querySelector('.port-bottom');
+          // L8 연결 생성 렌더로 노드 DOM 이 새로 만들어졌으므로 최신 요소를 다시 잡는다
+          const elM1b = $3(`.node[data-node-id="${nM1.id}"]`);
+          const pbM = elM1b.querySelector('.port-bottom');
           const rpb = pbM.getBoundingClientRect();
           const vrL = $3('#canvas-viewport').getBoundingClientRect();
           const dropXL = vrL.left + vrL.width * 0.12, dropYL = vrL.top + vrL.height * 0.8;
