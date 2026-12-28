@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228l';
-import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements, defaultWidgetCoords } from './workspace.js?v=r12-20261228l';
+import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228m';
+import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements, defaultWidgetCoords } from './workspace.js?v=r12-20261228m';
 
 export { generateLocalQuestionCandidates };
 export const VERSION = 3;

@@ -128,6 +128,7 @@ async function run() {
   const W = win();
   let store = api().store;
   api().setPcView('canvas');
+  store.setSetting('canvasListOpen', false); // 이전 테스트의 목록 열림 상태가 남아 있지 않도록 기본(숨김)에서 시작
   await sleep(260);
   const d0 = setupData();
   await sleep(220);
