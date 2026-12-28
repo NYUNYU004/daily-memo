@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r10-20261228-02';
-import { parseExternalTextLines } from './nlp.js?v=r10-20261228-02';
+} from './store.js?v=r10-20261228-03';
+import { parseExternalTextLines } from './nlp.js?v=r10-20261228-03';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -698,9 +698,9 @@ export function createCanvasController({ store, root, ui }) {
           }
           if (item.memo || item.important) {
             const detail = el('div', 'node-detail');
-            const meta = [STATUS_LABEL[item.status] || '', item.important ? '중요 작업' : ''].filter(Boolean).join(' · ');
-            detail.innerHTML = `<span class="nd-meta">${escapeHtml(meta)}</span>` + (item.memo ? `<span class="nd-memo">${escapeHtml(item.memo)}</span>` : '');
-            body.appendChild(detail);
+            // 불필요한 메타데이터(상태 텍스트·'중요 작업' 설명) 제거 — 중요는 ★ 아이콘, 메모는 본문만
+            detail.innerHTML = item.memo ? `<span class="nd-memo">${escapeHtml(item.memo)}</span>` : '';
+            if (detail.innerHTML) body.appendChild(detail);
           }
           if (editing && editing.nodeId === node.id && editing.kind === 'subtask') {
             const inp = el('input', 'node-sub-input', { type: 'text', placeholder: '하위 작업 제목 — Enter 로 계속 추가 (Esc 종료)', 'aria-label': '하위 작업 추가' });

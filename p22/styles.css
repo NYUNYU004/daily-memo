@@ -7515,3 +7515,7 @@ body.detail-resizing, body.detail-resizing * { user-select: none !important; cur
 
 /* r10 — P0-6 카테고리 배지 제거 유지: 마크업·공간 할당 없음 */
 .node-cat-row, .node-cat { display: none !important; }
+
+/* r10 — 하단 영역 헤더 카테고리 아이콘 표시 (제목·개수·얇은 구분선과 함께) */
+.canvas-area-head.area-head-static .area-title svg { display: inline-flex; width: 18px; height: 18px; opacity: .92; }
+.canvas-area-head[data-area="today"] .area-title svg { color: #D2EC75; }

@@ -62,8 +62,8 @@ import {
   keepVisibleByDoneFilter,
   isDoneHiddenByFilter,
   RECURRENCE_LABEL,
-} from './store.js?v=r10-20261228-02';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r10-20261228-02';
+} from './store.js?v=r10-20261228-03';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r10-20261228-03';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -71,10 +71,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=r10-20261228-02';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r10-20261228-02';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r10-20261228-02';
-import { createMobileView } from './mobile.js?v=r10-20261228-02';
+} from './sync.js?v=r10-20261228-03';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r10-20261228-03';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r10-20261228-03';
+import { createMobileView } from './mobile.js?v=r10-20261228-03';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
@@ -1940,13 +1940,13 @@ function tvDateHeading(todayStr) {
   const p = String(todayStr || '').split('-').map(Number);
   if (p.length < 3) return '';
   const d = new Date(p[0], p[1] - 1, p[2]);
-  return `${p[1]}월 ${p[2]}일 · ${'일월화수목금토'[d.getDay()]}요일`;
+  return `${p[1]}월 ${p[2]}일 ${'일월화수목금토'[d.getDay()]}요일`;
 }
 function tvDayMonth(dateStr) {
   const p = String(dateStr || '').split('-').map(Number);
   if (p.length < 3) return String(dateStr || '');
   const d = new Date(p[0], p[1] - 1, p[2]);
-  return `${p[1]}월 ${p[2]}일 · ${'일월화수목금토'[d.getDay()]}요일`;
+  return `${p[1]}월 ${p[2]}일 ${'일월화수목금토'[d.getDay()]}요일`;
 }
 function tvDday(dateStr, todayStr) {
   const dd = diffDays(todayStr, dateStr);

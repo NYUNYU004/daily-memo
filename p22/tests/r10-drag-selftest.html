@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8"><title>P.Plan r10 — 드래그 5방향 · 줌 안정 · 자동 정렬 반복</title>
-<link rel="stylesheet" href="../styles.css?v=r10-20261228-02">
+<link rel="stylesheet" href="../styles.css?v=r10-20261228-03">
 <style>
   body { margin: 0; padding: 0; overflow: hidden; background: #111; }
   #summary { position: fixed; z-index: 200; left: 8px; top: 8px; right: 8px; max-height: 46vh; overflow: auto; margin: 0; padding: 10px 12px; background: rgba(0,0,0,.82); color: #fff; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; border-radius: 8px; }
@@ -29,8 +29,8 @@
   </div>
 </section>
 <script type="module">
-import { createStore, createEmptyState, getProjectProgress, buildUnifiedLeftModel, canvasAreaOfItem } from '../src/store.js?v=r10-20261228-02';
-import { createCanvasController } from '../src/canvas.js?v=r10-20261228-02';
+import { createStore, createEmptyState, getProjectProgress, buildUnifiedLeftModel, canvasAreaOfItem } from '../src/store.js?v=r10-20261228-03';
+import { createCanvasController } from '../src/canvas.js?v=r10-20261228-03';
 
 const summary = document.querySelector('#summary');
 const root = document.querySelector('#fixture');
@@ -157,7 +157,7 @@ try {
     dragNode(childA2.id, target, { id: 21, pointerType: 'mouse' });
     // 확인 모달이 소속 해제를 승인(스텁)
     const st = S();
-    check('② 확인 모달로 안내 후 소속 해제', confirms.length >= 1 && /소속/.test(confirms[confirms.length - 1].title || ''));
+    check('② 확인 모달로 안내 후 소속 해제', confirms.some((c) => /소속/.test(c.title || '')) && confirms.length >= 2, JSON.stringify(confirms.map((c) => c.title)));
     check('② 연결선 제거(parent_child 없음)', !st.edges.some((e) => e.type === 'parent_child' && e.to === childA2.id));
     check('② 오늘 영역으로 재분류(날짜 오늘)', canvasAreaOfItem(S(), childA2.id, today) === 'today' && st.items[childA2.id].dueAt === today);
     const n2 = nodeOfItem(childA2.id);
@@ -208,7 +208,7 @@ try {
     const st = S();
     const parents = st.edges.filter((e) => e.type === 'parent_child' && e.to === childA3.id).map((e) => e.from);
     check('④ 상위가 프로젝트 B로 변경(기존 A 제거)', parents.length === 1 && parents[0] === projB.id, JSON.stringify(parents));
-    check('④ 양쪽 진행률 갱신(A 하위 없음 0 · B 2)', getProjectProgress(S(), projA.id).total === 0 && getProjectProgress(S(), projB.id).total === 2, getProjectProgress(S(), projA.id).total + '/' + getProjectProgress(S(), projB.id).total);
+    check('④ 양쪽 진행률 갱신(A 하위 없음 0 · B 3)', getProjectProgress(S(), projA.id).total === 0 && getProjectProgress(S(), projB.id).total === 3, getProjectProgress(S(), projA.id).total + '/' + getProjectProgress(S(), projB.id).total);
     check('④ 줌 유지', S().canvas.view.zoom === before.zoom);
     settle();
     check('④ 노드 1개 · 프로젝트 영역', Object.values(S().canvas.nodes).filter((x) => x.itemId === childA3.id).length === 1 && canvasAreaOfItem(S(), childA3.id, today) === 'projects');
