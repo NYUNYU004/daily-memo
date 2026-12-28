@@ -707,9 +707,19 @@ export function createCanvasController({ store, root, ui }) {
     }
     const st = state().stickies[d.stickyId];
     if (!st) return;
-    const x = Number.isFinite(d.x) ? d.x : st.x;
-    const y = Number.isFinite(d.y) ? d.y : st.y;
+    let x = Number.isFinite(d.x) ? d.x : st.x;
+    let y = Number.isFinite(d.y) ? d.y : st.y;
     if (d.attachTarget && state().canvas.nodes[d.attachTarget]) {
+      // 노드 위에 그대로 떨어뜨린 경우에는 노드 옆(오른쪽)에 나란히 붙인다 — 노드·메모가 서로 가리지 않게
+      const tn = state().canvas.nodes[d.attachTarget];
+      const tsz = sizes.get(tn.id) || { w: 300, h: 140 };
+      const cx = x + st.w / 2;
+      const cy = y + st.h / 2;
+      const overNode = cx > tn.x && cx < tn.x + tsz.w && cy > tn.y && cy < tn.y + tsz.h;
+      if (overNode) {
+        x = tn.x + tsz.w + 24;
+        y = tn.y;
+      }
       store.updateSticky(d.stickyId, { x, y, attachedNodeId: d.attachTarget }, { checkpoint: true, label: '포스트잇 부착' });
       const node = state().canvas.nodes[d.attachTarget];
       const host = node && state().items[node.itemId];
@@ -1322,7 +1332,8 @@ export function createCanvasController({ store, root, ui }) {
     root.querySelectorAll('[data-sel-action]').forEach((b) => {
       const act = b.dataset.selAction;
       if (act === 'group') b.disabled = selection.nodes.size < 2;
-      else if (act === 'delete-data' || act === 'remove-node' || act === 'lock' || act === 'collapse' || act === 'detach') b.disabled = !hasNodes;
+      else if (act === 'delete-data') b.disabled = !(hasNodes || hasStickies);
+      else if (act === 'remove-node' || act === 'lock' || act === 'collapse' || act === 'detach') b.disabled = !hasNodes;
       else if (act === 'arrange-selected') b.disabled = !hasNodes;
       else if (act === 'delete-edge') b.disabled = !hasEdges;
       else b.disabled = false;
