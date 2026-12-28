@@ -10,7 +10,7 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates } from './question-generator.js?v=r11-20261228a';
+import { generateLocalQuestionCandidates } from './question-generator.js?v=r11-20261228b';
 
 export { generateLocalQuestionCandidates };
 export const VERSION = 3;

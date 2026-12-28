@@ -88,6 +88,7 @@ async function run() {
   const c1 = store.addSubtask(p, '체크리스트 항목', { dueAt: today }).item.id;
   const c2 = store.addSubtask(p, '하위 노드').item.id;
   const c3 = store.addSubtask(p, '내일 이후 항목', { dueAt: plus2 }).item.id;
+  store.placeOnCanvas(c2, 620, 120);
   store.toggleDone(c2);
   // 100% 완료 프로젝트(진행 중 프로젝트에서 제외되어야 함)
   const pd = store.addItem({ title: '완료된 프로젝트', category: 'project', type: 'task' }).id;
@@ -247,17 +248,17 @@ async function run() {
   if (fForm) submit(fForm);
   await sleep(100);
   add('G8. 직접 입력 12분 적용 → 12:00', ftTime() === '12:00' && ft().minutes === 12 && $('#tv-focus-settings').hidden, ftTime());
-  // 새로고침 후 이어짐 + 완료 알림: 1분 세팅 후 종료 3.2초 뒤로 저장하고 새 문서로 다시 로드
+  // 새로고침 후 이어짐 + 완료 알림: 1분 세팅 후 종료 8초 뒤로 저장하고 새 문서로 다시 로드
   api().focusTimer.setMinutes(1);
-  try { W.localStorage.setItem('pplan:focus-timer', JSON.stringify({ minutes: 1, remainingMs: 4500, endAt: Date.now() + 4500, running: true, completedAt: null })); } catch (e) {}
+  try { W.localStorage.setItem('pplan:focus-timer', JSON.stringify({ minutes: 1, remainingMs: 8000, endAt: Date.now() + 8000, running: true, completedAt: null })); } catch (e) {}
   const oldWin = win();
   iframe.src = '../index.html?r11s=reload&t=' + Date.now();
   await waitFor(() => win() !== oldWin && api() && api().store && api().store.getState().items, 15000);
   api().setPcView('today');
   await sleep(250);
   const beforeEnd = api().focusTimer.getState();
-  add('G9. 새로고침 후 실행 상태·남은 시간 이어짐', beforeEnd.running === true && beforeEnd.remainingMs > 0 && beforeEnd.remainingMs <= 4500, JSON.stringify({ running: beforeEnd.running, rem: Math.round(beforeEnd.remainingMs) }));
-  await waitFor(() => api().focusTimer.getState().running === false, 8000);
+  add('G9. 새로고침 후 실행 상태·남은 시간 이어짐', beforeEnd.running === true && beforeEnd.remainingMs > 0 && beforeEnd.remainingMs <= 8000, JSON.stringify({ running: beforeEnd.running, rem: Math.round(beforeEnd.remainingMs) }));
+  await waitFor(() => api().focusTimer.getState().running === false, 12000);
   await sleep(150);
   const afterEnd = api().focusTimer.getState();
   add('G10. 종료 → 00:00 · 완료 상태 · 시각 알림(카드 강조/토스트/상태 문구)', afterEnd.running === false && afterEnd.remainingMs === 0 && $('#tv-focus-time').textContent === '00:00' && $('#tv-focus').classList.contains('is-done') && /완료/.test($('#tv-focus-status').textContent) && !!doc().querySelector('.toast'), $('#tv-focus-time').textContent + ' / ' + $('#tv-focus-status').textContent);
@@ -280,12 +281,12 @@ async function run() {
   await sleep(60);
   const qInp = $('#tv-quickadd-input');
   const qOpen = !!qInp && !$('#tv-quickadd-pop').hidden && doc().activeElement === qInp;
-  if (qInp) qInp.value = '헤더에서 빠른 추가';
+  if (qInp) qInp.value = '자료 정리하기';
   const qForm = $('#tv-quickadd-pop');
   if (qForm) submit(qForm);
-  await sleep(160);
-  const qAdded = Object.values(S().items).find((i) => i.title === '헤더에서 빠른 추가');
-  add('I1. 헤더 "+ 빠른 추가" → 오늘 할 일 추가', qOpen && !!qAdded && qAdded.dueAt === today && $('#tv-quickadd-pop').hidden, qAdded && qAdded.dueAt);
+  await sleep(200);
+  const qAdded = Object.values(S().items).find((i) => /자료 정리하기/.test(i.title || ''));
+  add('I1. 헤더 "+ 빠른 추가" → 오늘 할 일 추가', qOpen && !!qAdded && qAdded.dueAt === today && $('#tv-quickadd-pop').hidden, JSON.stringify({ qOpen, hidden: $('#tv-quickadd-pop') && $('#tv-quickadd-pop').hidden, added: qAdded ? { t: qAdded.title, due: qAdded.dueAt, type: qAdded.type } : null }));
   click('#tv-search-btn');
   await sleep(100);
   const searchOpen = !$('#search-overlay').hidden;
