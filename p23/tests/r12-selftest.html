@@ -123,7 +123,6 @@ async function run() {
   logEl.innerHTML = '';
   results.length = 0; passed = 0; failed = 0;
   iframe.style.width = '1440px'; iframe.style.height = '900px';
-  iframe.src = '../index.html?r12s=1&t=' + Date.now();
   await waitFor(() => api() && api().store && api().store.getState().items, 12000);
   await sleep(400);
   const W = win();
@@ -912,6 +911,7 @@ iframe.addEventListener('load', () => {
   started = true;
   run().catch((e) => { add('실행 예외', false, String(e && e.stack || e)); });
 });
+iframe.src = '../index.html?r12s=1&t=' + Date.now();
 </script>
 </body>
 </html>
