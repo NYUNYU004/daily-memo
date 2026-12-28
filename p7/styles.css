@@ -5750,3 +5750,9 @@ body.sticky-resizing .sticky { transform: none !important; box-shadow: none; tra
 
 .node.arranging, .sticky.arranging { transition: left 220ms ease, top 220ms ease !important; }
 .node.arranging { transition: left 220ms ease, top 220ms ease, border-color 150ms ease, box-shadow 150ms ease !important; }
+
+/* 하위 체크리스트 행 제목 버튼은 배경 없이 행 색을 그대로 쓴다(대비 확보: #cfcfcf on #2c2c2c) */
+.node-sub .sub-title,
+.node-sub .sub-title:hover { background: transparent; border: 0; color: inherit; padding: 0 4px; }
+.node-sub.done .sub-title, .node-sub.optional .sub-title { color: #8c8c8c; }
+.node-sub { font-size: 13px; }
