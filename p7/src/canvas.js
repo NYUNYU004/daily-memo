@@ -22,7 +22,7 @@ import {
   STICKY_DEFAULT_SIZE,
   STICKY_MIN_SIZE,
   clampStickySize,
-} from './store.js';
+} from './store.js?v=1798425496';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
