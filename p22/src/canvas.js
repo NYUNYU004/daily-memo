@@ -286,17 +286,22 @@ export function createCanvasController({ store, root, ui }) {
     let n = state().canvas.nodes[nodeId];
     if (!n) return null;
     let sz = sizes.get(nodeId);
-    if (!sz) {
-      // 아직 측정 전이면 DOM 에서 바로 읽는다
-      const el = nodeLayer.querySelector(`.node[data-node-id="${nodeId}"]`);
-      if (el && el.getBoundingClientRect) {
-        const rr = el.getBoundingClientRect();
-        const zz = Math.max(0.05, currentView().zoom || 1);
-        if (rr.width > 1 && rr.height > 1) sz = { w: rr.width / zz, h: rr.height / zz };
+    // r11: 캐시된 크기만 믿지 않고 지금 DOM 에 그려진 실제 크기를 읽는다.
+    // 폰트가 늦게 로드(font swap)되거나 호버/선택/편집 상태에서 카드 높이가 바뀌면 캐시는 금방 낡는데,
+    // 그 상태로 포트(y + h/2)를 계산하면 연결선이 포트에서 어긋난다.
+    const el = nodeLayer.querySelector(`.node[data-node-id="${nodeId}"]`);
+    if (el && el.getBoundingClientRect) {
+      const rr = el.getBoundingClientRect();
+      const zz = Math.max(0.05, currentView().zoom || 1);
+      if (rr.width > 1 && rr.height > 1) {
+        const lw = rr.width / zz, lh = rr.height / zz;
+        if (!sz || Math.abs(sz.w - lw) > 0.02 || Math.abs(sz.h - lh) > 0.02) {
+          sz = { w: Math.round(lw * 100) / 100, h: Math.round(lh * 100) / 100 };
+          sizes.set(nodeId, sz);
+        }
       }
-      sz = sz || { w: 300, h: 130 };
-      sizes.set(nodeId, sz);
     }
+    if (!sz) sz = { w: 300, h: 130 };
     const d = getDelta(nodeId);
     // CSS 로 적용되는 호버(-2px)·선택(-5px) 리프트를 연결선 좌표에도 반영해 포트·연결선을 정확히 일치시킨다
     const dragging = !!(drag && drag.kind === 'nodes' && drag.starts && drag.starts.has(nodeId));
@@ -819,7 +824,29 @@ export function createCanvasController({ store, root, ui }) {
     applyPortMarks();
     updateEmptyHint();
     updateToolbarState();
+    observeNodeResize();
     if (editing) focusEditor();
+  }
+
+  /* r11: 노드 DOM 크기가 변하면(폰트 로드·호버/선택으로 추가 버튼 노출·편집 등) 즉시 연결선을 다시 계산한다. */
+  let nodeResizeObserver = null;
+  let edgeRefreshRaf = 0;
+  function scheduleEdgeReflowFromDom() {
+    if (typeof requestAnimationFrame !== 'function') { measureSizesFromDom(); renderEdges(); return; }
+    if (edgeRefreshRaf) return;
+    edgeRefreshRaf = requestAnimationFrame(() => {
+      edgeRefreshRaf = 0;
+      measureSizesFromDom();
+      renderEdges();
+      renderGroups();
+      renderMinimap();
+    });
+  }
+  function observeNodeResize() {
+    if (typeof ResizeObserver !== 'function' || !nodeLayer) return;
+    if (!nodeResizeObserver) nodeResizeObserver = new ResizeObserver(() => scheduleEdgeReflowFromDom());
+    else nodeResizeObserver.disconnect();
+    nodeLayer.querySelectorAll('.node').forEach((el) => nodeResizeObserver.observe(el));
   }
 
   /* ------------------------------ sticky render --------------------------- */
@@ -6505,5 +6532,9 @@ export function createCanvasController({ store, root, ui }) {
 
   // 초기 렌더
   render();
+  // r11: 웹폰트가 늦게 적용되면 카드 높이가 달라져 포트 위치가 바뀐다 — 폰트 준비 후 연결선 재정렬
+  if (typeof document !== 'undefined' && document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(() => scheduleEdgeReflowFromDom()).catch(() => {});
+  }
   return api;
 }
