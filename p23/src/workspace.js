@@ -78,10 +78,10 @@ export function normalizeWorkspace(raw) {
     d.w = Math.round(clampNum(finiteOr(src.w, d.w), WS_WIDGET_DEFAULT.minW, 2000));
     d.h = Math.round(clampNum(finiteOr(src.h, d.h), WS_WIDGET_DEFAULT.minH, 3000));
     d.autoH = src.autoH !== false;
-    d.collapsed = !!src.collapsed;
-    d.locked = !!src.locked;
+    d.collapsed = src.collapsed === true;
+    d.locked = src.locked === true;
     d.dockSide = src.dockSide === 'right' || src.dockSide === 'bottom' ? src.dockSide : null;
-    d.docked = !!src.docked && !!d.dockSide;
+    d.docked = src.docked === true && !!d.dockSide;
     d.dockOrder = Math.max(0, Math.round(finiteOr(src.dockOrder, 0)));
     d.dockSize = Math.max(0, Math.round(finiteOr(src.dockSize, 0)));
     if (d.dockSize > 0) d.dockSize = Math.max(WS_WIDGET_DEFAULT.dockPanelMin, d.dockSize);
