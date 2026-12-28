@@ -499,6 +499,8 @@ async function run() {
   await sleep(300);
   // 노드 클릭(단일 선택)
   const nodeEls = $$('#node-layer .node');
+  const projNodeEl0 = nodeEls.find((n) => n.dataset.itemId === d0.p);
+  const projNodeId = projNodeEl0 ? projNodeEl0.dataset.nodeId : null;
   const nodeC1 = nodeEls.find((n) => n.dataset.itemId === d0.c1);
   const nodeC2 = nodeEls.find((n) => n.dataset.itemId === d0.c2);
   nodeC1.dispatchEvent(new (win().PointerEvent)('pointerdown', { bubbles: true, cancelable: true, pointerId: 901, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1, clientX: nodeC1.getBoundingClientRect().left + 30, clientY: nodeC1.getBoundingClientRect().top + 16 }));
@@ -533,7 +535,7 @@ async function run() {
   const ddy = n1After.y - n1Before.y;
   add('F4. Shift+선택된 요소 드래그 → 선택된 요소만 함께 이동(상대 좌표 유지 · 미선택 요소 무이동)',
     (ddx !== 0 || ddy !== 0) && (n2After.x - n2Before.x) === ddx && (n2After.y - n2Before.y) === ddy &&
-    (wAfter2.x - wBefore2.x) === ddx && (wAfter2.y - wBefore2.y) === ddy && S().canvas.nodes[d0.p].x === 100 && S().canvas.nodes[d0.p].y === 100,
+    (wAfter2.x - wBefore2.x) === ddx && (wAfter2.y - wBefore2.y) === ddy && !!projNodeId && S().canvas.nodes[projNodeId].x === 100 && S().canvas.nodes[projNodeId].y === 100,
     `d=${ddx},${ddy} | c2=${n2After.x - n2Before.x},${n2After.y - n2Before.y} | w=${wAfter2.x - wBefore2.x},${wAfter2.y - wBefore2.y}`);
   // Esc 해제 → 개별 이동 가능
   win().document.dispatchEvent(new (win().KeyboardEvent)('keydown', { key: 'Escape', bubbles: true }));
