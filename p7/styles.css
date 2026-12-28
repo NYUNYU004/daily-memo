@@ -5741,3 +5741,9 @@ body.sticky-resizing .sticky { transform: none !important; box-shadow: none; tra
   }
   .node:hover, .node.selected, .sticky:hover, .sticky.selected { transform: none !important; }
 }
+
+
+/* 드래그 중인 카드/포스트잇은 히트테스트에서 제외 — 아래에 있는 노드/포스트잇에 놓기(변환·부착)를 정확히 감지 */
+.node.dragging, .sticky.dragging, .sticky-item-ghost, .sub-drag-ghost { pointer-events: none !important; }
+.sticky-title, .sticky-item-text { font-size: 13px; }
+.sticky-title { font-size: 13.5px; }

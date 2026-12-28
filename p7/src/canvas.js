@@ -374,7 +374,7 @@ export function createCanvasController({ store, root, ui }) {
             if (onCanvas) li.classList.add('on-canvas');
             list.appendChild(li);
           }
-          if(list.childElementCount) body.appendChild(list);
+          if (list.children.length) body.appendChild(list);
         } else if (item.type !== 'event') {
           // leaf: 날짜 칩
           const chips = dateChips(item, today);
@@ -604,8 +604,9 @@ export function createCanvasController({ store, root, ui }) {
       elSt.appendChild(body);
 
       // ---- resize handles: 8방향(4모서리 + 4변) ----
+      const dirLabel = { n: '위 변', s: '아래 변', e: '오른쪽 변', w: '왼쪽 변', ne: '오른쪽 위 모서리', nw: '왼쪽 위 모서리', se: '오른쪽 아래 모서리', sw: '왼쪽 아래 모서리' };
       for (const dir of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
-        const h = el('div', 'sticky-resize rh-' + dir, { 'data-sticky-resize': st.id, 'data-dir': dir, title: '드래그해서 크기 조절 · 더블클릭하면 내용에 맞춤', 'aria-hidden': 'true' });
+        const h = el('div', 'sticky-resize rh-' + dir, { 'data-sticky-resize': st.id, 'data-dir': dir, role: 'separator', 'aria-label': `포스트잇 크기 조절 (${dirLabel[dir]})`, 'aria-orientation': dir === 'n' || dir === 's' ? 'horizontal' : dir === 'e' || dir === 'w' ? 'vertical' : 'diagonal', title: '드래그해서 크기 조절 · 더블클릭하면 내용에 맞춤' });
         elSt.appendChild(h);
       }
       if (attached) {
@@ -717,8 +718,31 @@ export function createCanvasController({ store, root, ui }) {
       const cy = y + st.h / 2;
       const overNode = cx > tn.x && cx < tn.x + tsz.w && cy > tn.y && cy < tn.y + tsz.h;
       if (overNode) {
-        x = tn.x + tsz.w + 24;
-        y = tn.y;
+        // 겹치지 않는 첫 후보(오른쪽 → 아래 → 왼쪽 → 위)에 나란히 붙인다
+        const cands = [
+          { x: tn.x + tsz.w + 24, y: tn.y },
+          { x: tn.x, y: tn.y + tsz.h + 24 },
+          { x: tn.x - st.w - 24, y: tn.y },
+          { x: tn.x, y: tn.y - st.h - 24 },
+        ];
+        const sNow = state();
+        const blocked = (c) => {
+          const r = { x: c.x, y: c.y, w: st.w, h: st.h };
+          const hit = (o) => r.x < o.x + o.w + 8 && r.x + r.w + 8 > o.x && r.y < o.y + o.h + 8 && r.y + r.h + 8 > o.y;
+          for (const n2 of Object.values(sNow.canvas.nodes)) {
+            if (n2.id === tn.id) continue;
+            const sz2 = sizes.get(n2.id) || { w: 300, h: 140 };
+            if (hit({ x: n2.x, y: n2.y, w: sz2.w, h: sz2.h })) return true;
+          }
+          for (const s2 of Object.values(sNow.stickies || {})) {
+            if (s2.id === d.stickyId) continue;
+            if (hit({ x: s2.x, y: s2.y, w: s2.w, h: s2.h })) return true;
+          }
+          return false;
+        };
+        const pick = cands.find((c) => !blocked(c)) || cands[0];
+        x = pick.x;
+        y = pick.y;
       }
       store.updateSticky(d.stickyId, { x, y, attachedNodeId: d.attachTarget }, { checkpoint: true, label: '포스트잇 부착' });
       const node = state().canvas.nodes[d.attachTarget];
@@ -2659,7 +2683,7 @@ export function createCanvasController({ store, root, ui }) {
         const itemIds = ids.map((nid) => state().canvas.nodes[nid] && state().canvas.nodes[nid].itemId).filter(Boolean);
         const titles = itemIds.map((iid) => state().items[iid].title);
         const run = () => {
-          store.deleteItems(itemIds, { label: '삭제' });
+          store.deleteItems(itemIds, { label: '삭제', withDescendants: true });
           selection.nodes.clear();
           selection.stickies.clear();
           render();

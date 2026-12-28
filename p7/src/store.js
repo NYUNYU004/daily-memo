@@ -2359,16 +2359,33 @@ export function createStore(options) {
       return store.deleteItems([id], meta);
     },
     deleteItems(ids, meta) {
+      const m = meta || {};
       return commit(
         (s) => {
+          // 삭제는 데이터 자체를 실제로 지운다(체크리스트로 되살아나지 않음).
+          // withDescendants: 프로젝트 노드 삭제 시 하위 작업도 함께 삭제(Undo 가능).
+          const targetSet = new Set(ids);
+          if (m.withDescendants) {
+            const stack = Array.from(targetSet);
+            const seenD = new Set();
+            while (stack.length) {
+              const cur = stack.pop();
+              if (seenD.has(cur)) continue;
+              seenD.add(cur);
+              for (const cid of getChildrenIds(s, cur)) {
+                if (!targetSet.has(cid)) targetSet.add(cid);
+                stack.push(cid);
+              }
+            }
+          }
           let n0 = 0;
-          for (const id of ids) {
+          for (const id of targetSet) {
             if (!s.items[id]) continue;
             delete s.items[id];
             n0 += 1;
           }
           if (!n0) return 0;
-          const set = new Set(ids);
+          const set = targetSet;
           s.edges = s.edges.filter((e) => !set.has(e.from) && !set.has(e.to));
           for (const n of Object.values(s.canvas.nodes)) {
             if (set.has(n.itemId)) {
@@ -2383,7 +2400,7 @@ export function createStore(options) {
           }
           return n0;
         },
-        { label: (meta && meta.label) || '데이터 영구 삭제' }
+        { label: m.label || '데이터 영구 삭제' }
       );
     },
 
@@ -3013,8 +3030,10 @@ export function createStore(options) {
     },
     resizeSticky(stickyId, rect, opts) {
       const o = opts || {};
-      if (o.checkpoint) checkpoint(o.label || '포스트잇 크기 조절');
-      return store.updateSticky(stickyId, rect || {}, { defer: o.defer, label: o.label || '포스트잇 크기 조절' });
+      // 한 번의 리사이즈 제스처 = Undo 1단계(드래그 중 defer:true 면 히스토리 없이 화면만 갱신)
+      const shouldCheckpoint = o.checkpoint !== undefined ? !!o.checkpoint : o.defer !== true;
+      if (shouldCheckpoint) checkpoint(o.label || '포스트잇 크기 조절');
+      return store.updateSticky(stickyId, rect || {}, { defer: o.defer, label: o.label || '포스트잇 크기 조절', checkpoint: false });
     },
     deleteSticky(stickyId) {
       return commit(
@@ -3257,6 +3276,7 @@ export function createStore(options) {
       if (!item || !proj) return { ok: false, reason: '항목을 찾을 수 없습니다.' };
       if (node.itemId === projectItemId) return { ok: false, reason: '같은 항목으로는 옮길 수 없습니다.' };
       if (item.category === 'project') return { ok: false, reason: '프로젝트는 체크리스트로 바꿀 수 없어요.' };
+      if (getChildrenIds(state, node.itemId).length > 0) return { ok: false, reason: '하위 작업이 있는 항목은 체크리스트 항목으로 바꿀 수 없어요.' };
       const hasEdge = state.edges.some((e) => e.type === 'parent_child' && e.from === projectItemId && e.to === node.itemId);
       if (!hasEdge) {
         const check = canAddEdge(state, projectItemId, node.itemId, 'parent_child');
