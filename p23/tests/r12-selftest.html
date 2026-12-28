@@ -845,6 +845,8 @@ async function run() {
   win().dispatchEvent(pTouch('pointerup', hj.left + 94, hj.top + 74, 31));
   await sleep(260);
   add('J2. 터치 드래그로 위젯 이동 · 비정상 줌 변화 없음', wsState().widgets.today.x !== rJ.left && S().canvas.view.zoom === zoomJ && !api().canvas._internal.getWsDrag(), 'zoom=' + S().canvas.view.zoom);
+  api().canvas.clearSelection();
+  await sleep(120);
   // 다중 선택 모드 토글(Shift 없이)
   const multiBtn = $('#btn-multi-select');
   add('J3. iPad·터치용 다중 선택 모드 토글 버튼 제공', !!multiBtn && multiBtn.getClientRects().length > 0);
