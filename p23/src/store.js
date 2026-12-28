@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228i';
-import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements } from './workspace.js?v=r12-20261228i';
+import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228j';
+import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements } from './workspace.js?v=r12-20261228j';
 
 export { generateLocalQuestionCandidates };
 export const VERSION = 3;
@@ -3921,74 +3921,105 @@ export function createStore(options) {
       const todayStr = toDateStr(clock());
       return commit(
         (s) => {
-          // 사용자의 현지 시간대(store clock) 기준 오늘 날짜로 기한 초과/오늘/예정/미정 분류 — 자정 경과·테스트 시계 반영
-          const res = computeAutoLayout(s, Object.assign({ today: todayStr }, lay));
-          for (const [nid, pos] of Object.entries(res.moved)) {
-            const node = s.canvas.nodes[nid];
-            const dx = pos.x - node.x;
-            const dy = pos.y - node.y;
-            node.x = pos.x;
-            node.y = pos.y;
-            node.manual = false;
-            // 부착 포스트잇은 상대 위치를 유지하며 함께 이동
-            translateAttachedStickiesInState(s, nid, dx, dy);
-          }
-          if (res.areas) {
-            if (!s.canvas.areas) s.canvas.areas = { collapsed: {}, positions: {} };
-            s.canvas.areas.positions = res.areas;
-          }
-          // r12 커스텀 워크스페이스: 잠금 해제된 자유 위젯·독립 포스트잇은 위치를 존중하되
-          // 실제 크기 기준으로 충돌·간격만 최소한으로 정리한다(도킹 패널·잠긴 요소 제외).
-          if (Array.isArray(lay.widgets)) {
-            const ws = normalizeWorkspace(s.canvas.workspace);
-            const sizes = lay.sizes || {};
-            const stickySizes = lay.stickySizes || {};
-            const projectRects = [];
-            for (const n of Object.values(s.canvas.nodes)) {
-              const it = s.items[n.itemId];
-              if (!it || canvasAreaOfItem(s, n.itemId, todayStr) !== 'projects') continue;
-              const sz = sizes[n.id] || { w: LAYOUT.nodeW, h: LAYOUT.nodeH };
-              projectRects.push({ x: n.x, y: n.y, w: sz.w, h: sz.h });
-              for (const st of Object.values(s.stickies || {})) {
-                if (st.attachedNodeId !== n.id) continue;
-                const ss = stickySizes[st.id] || { w: st.w, h: st.h };
-                const rx = Number.isFinite(st.relX) ? st.relX : st.x - n.x;
-                const ry = Number.isFinite(st.relY) ? st.relY : st.y - n.y;
-                projectRects.push({ x: n.x + (Number.isFinite(rx) ? rx : 0), y: n.y + (Number.isFinite(ry) ? ry : 0), w: ss.w, h: ss.h });
+          // r12: 프로젝트 배치와 자유 위젯 정리가 서로의 위치를 바꾸므로(위젯이 프로젝트 자리를 피하면
+          // 프로젝트가 다시 위로 올라올 수 있다) 변화가 없을 때까지 최대 4회 수렴시킨다 → 첫 실행에도 결정적.
+          const total = { moved: {}, skipped: [], widgets: {}, stickies: {}, areas: null };
+          for (let pass = 0; pass < 4; pass += 1) {
+            const passLay = Object.assign({}, lay);
+            // 첫 실행에서 placed=false(기본 좌표)인 위젯은 lay.widgets 로 들어온다. 이후 패스부터는 현재 상태 좌표를 쓴다.
+            if (Array.isArray(lay.widgets)) {
+              const wsCur = normalizeWorkspace(s.canvas.workspace);
+              passLay.widgets = lay.widgets.map((w) => {
+                if (!w) return w;
+                const ww = wsCur.widgets[w.id];
+                return ww && !ww.docked ? Object.assign({}, w, { x: ww.x, y: ww.y }) : w;
+              });
+              if (Array.isArray(lay.extraObstacles)) {
+                const byId = {};
+                passLay.widgets.forEach((w) => { if (w) byId['ws:' + w.id] = w; });
+                passLay.extraObstacles = lay.extraObstacles.map((r) => {
+                  const w = r && byId[r.id];
+                  return w ? Object.assign({}, r, { x: w.x, y: w.y }) : r;
+                });
               }
             }
-            const items = [];
-            for (const w of lay.widgets) {
-              if (!w || w.docked) continue;
-              const ww = ws.widgets[w.id];
-              if (!ww) continue;
-              items.push({ kind: 'widget', id: w.id, x: Math.round(w.x), y: Math.round(w.y), w: w.w, h: w.h, locked: !!ww.locked });
+            // 사용자의 현지 시간대(store clock) 기준 오늘 날짜로 기한 초과/오늘/예정/미정 분류 — 자정 경과·테스트 시계 반영
+            const res = computeAutoLayout(s, Object.assign({ today: todayStr }, passLay));
+            let changed = 0;
+            for (const [nid, pos] of Object.entries(res.moved)) {
+              const node = s.canvas.nodes[nid];
+              if (!node) continue;
+              const dx = pos.x - node.x;
+              const dy = pos.y - node.y;
+              if (!dx && !dy) continue;
+              node.x = pos.x;
+              node.y = pos.y;
+              node.manual = false;
+              // 부착 포스트잇은 상대 위치를 유지하며 함께 이동
+              translateAttachedStickiesInState(s, nid, dx, dy);
+              total.moved[nid] = pos;
+              changed += 1;
             }
-            for (const st of Object.values(s.stickies || {})) {
-              if (st.attachedNodeId) continue;
-              const ss = stickySizes[st.id] || { w: st.w, h: st.h };
-              items.push({ kind: 'sticky', id: st.id, x: st.x, y: st.y, w: ss.w, h: ss.h, locked: !!st.locked });
+            if (res.areas) {
+              if (!s.canvas.areas) s.canvas.areas = { collapsed: {}, positions: {} };
+              s.canvas.areas.positions = res.areas;
+              total.areas = res.areas;
             }
-            const arranged = arrangeFreeElements(projectRects, items, { gap: WS_WIDGET_DEFAULT.gap });
-            for (const [id, pos] of Object.entries(arranged.widgets)) {
-              const ww = s.canvas.workspace.widgets[id];
-              if (!ww) continue;
-              ww.x = pos.x;
-              ww.y = pos.y;
-              s.canvas.workspace.placed = true;
-              res.widgets = res.widgets || {};
-              res.widgets[id] = pos;
+            // r12 커스텀 워크스페이스: 잠금 해제된 자유 위젯·독립 포스트잇은 위치를 존중하되
+            // 실제 크기 기준으로 충돌·간격만 최소한으로 정리한다(도킹 패널·잠긴 요소 제외).
+            if (Array.isArray(passLay.widgets)) {
+              const ws = normalizeWorkspace(s.canvas.workspace);
+              const sizes = passLay.sizes || {};
+              const stickySizes = passLay.stickySizes || {};
+              const projectRects = [];
+              for (const n of Object.values(s.canvas.nodes)) {
+                const it = s.items[n.itemId];
+                if (!it || canvasAreaOfItem(s, n.itemId, todayStr) !== 'projects') continue;
+                const sz = sizes[n.id] || { w: LAYOUT.nodeW, h: LAYOUT.nodeH };
+                projectRects.push({ x: n.x, y: n.y, w: sz.w, h: sz.h });
+                for (const st of Object.values(s.stickies || {})) {
+                  if (st.attachedNodeId !== n.id) continue;
+                  const ss = stickySizes[st.id] || { w: st.w, h: st.h };
+                  const rx = Number.isFinite(st.relX) ? st.relX : st.x - n.x;
+                  const ry = Number.isFinite(st.relY) ? st.relY : st.y - n.y;
+                  projectRects.push({ x: n.x + (Number.isFinite(rx) ? rx : 0), y: n.y + (Number.isFinite(ry) ? ry : 0), w: ss.w, h: ss.h });
+                }
+              }
+              const items = [];
+              for (const w of passLay.widgets) {
+                if (!w || w.docked) continue;
+                const ww = ws.widgets[w.id];
+                if (!ww) continue;
+                items.push({ kind: 'widget', id: w.id, x: Math.round(w.x), y: Math.round(w.y), w: w.w, h: w.h, locked: !!ww.locked });
+              }
+              for (const st of Object.values(s.stickies || {})) {
+                if (st.attachedNodeId) continue;
+                const ss = stickySizes[st.id] || { w: st.w, h: st.h };
+                items.push({ kind: 'sticky', id: st.id, x: st.x, y: st.y, w: ss.w, h: ss.h, locked: !!st.locked });
+              }
+              const arranged = arrangeFreeElements(projectRects, items, { gap: WS_WIDGET_DEFAULT.gap });
+              for (const [id, pos] of Object.entries(arranged.widgets)) {
+                const ww = s.canvas.workspace.widgets[id];
+                if (!ww) continue;
+                ww.x = pos.x;
+                ww.y = pos.y;
+                s.canvas.workspace.placed = true;
+                total.widgets[id] = pos;
+                changed += 1;
+              }
+              for (const [id, pos] of Object.entries(arranged.stickies)) {
+                const st = s.stickies[id];
+                if (!st) continue;
+                st.x = pos.x;
+                st.y = pos.y;
+                total.stickies[id] = pos;
+                changed += 1;
+              }
             }
-            for (const [id, pos] of Object.entries(arranged.stickies)) {
-              const st = s.stickies[id];
-              if (!st) continue;
-              st.x = pos.x;
-              st.y = pos.y;
-              res.stickies = res.stickies || {};
-              res.stickies[id] = pos;
-            }
+            total.skipped = res.skipped || [];
+            if (!changed) break;
           }
-          return res;
+          return total;
         },
         { label: '자동 정렬' }
       );
