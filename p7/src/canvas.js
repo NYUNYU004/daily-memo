@@ -2875,8 +2875,16 @@ export function createCanvasController({ store, root, ui }) {
     const inp = e.target && e.target.closest ? e.target.closest('.sticky-item-input, .sticky-title-input') : null;
     if (!inp) return;
     if (stickyPointerDownInside) return;
-    if (inp.isConnected === false) return;
-    commitPendingStickyEdits();
+    // Enter 연속 입력으로 새 입력칸이 포커스를 받은 직후에는 닫지 않는다
+    const run = () => {
+      if (suppressStickyBlur) return;
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      if (active && active.closest && active.closest('.sticky-item-input, .sticky-title-input')) return;
+      if (inp.isConnected === false) return;
+      commitPendingStickyEdits();
+    };
+    if (typeof setTimeout === 'function') setTimeout(run, 0);
+    else run();
   }
 
   function findOpenStickyPosition(stateRef, x, y, w, h) {
