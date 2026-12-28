@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228k';
-import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements } from './workspace.js?v=r12-20261228k';
+import { generateLocalQuestionCandidates } from './question-generator.js?v=r12-20261228l';
+import { WS_WIDGET_KEYS, WS_WIDGET_DEFAULT, defaultWorkspaceState, normalizeWorkspace, arrangeFreeElements, defaultWidgetCoords } from './workspace.js?v=r12-20261228l';
 
 export { generateLocalQuestionCandidates };
 export const VERSION = 3;
@@ -4015,6 +4015,27 @@ export function createStore(options) {
               }
             }
             total.skipped = res.skipped || [];
+            // 아직 기본 배치(placed=false)라면 위젯 기본 좌표는 '프로젝트 영역 최하단 + 56'을 따라간다.
+            // 프로젝트가 이동한 패스에서는 기본 좌표를 다시 계산해 다음 패스가 같은 기준으로 수렴하게 한다.
+            if (effWidgets && !s.canvas.workspace.placed) {
+              const projSizes = passLay.sizes || {};
+              let maxBottom = null;
+              for (const n of Object.values(s.canvas.nodes)) {
+                const it = s.items[n.itemId];
+                if (!it || canvasAreaOfItem(s, n.itemId, todayStr) !== 'projects') continue;
+                const sz = projSizes[n.id] || { w: LAYOUT.nodeW, h: LAYOUT.nodeH };
+                maxBottom = maxBottom == null ? n.y + sz.h : Math.max(maxBottom, n.y + sz.h);
+              }
+              const defs2 = defaultWidgetCoords(maxBottom);
+              effWidgets.forEach((w) => {
+                if (!w || !defs2[w.id]) return;
+                if (w.x !== defs2[w.id].x || w.y !== defs2[w.id].y) {
+                  w.x = defs2[w.id].x;
+                  w.y = defs2[w.id].y;
+                  changed += 1;
+                }
+              });
+            }
             if (!changed) break;
           }
           return total;
