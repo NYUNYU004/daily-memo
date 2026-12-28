@@ -267,6 +267,56 @@ async function run() {
     add('4. 실행 취소로 삭제 복원', !!s2.getState().items[p]);
   }
 
+  // ---- 16. 설정 → 캔버스 초기화: 위치만 정렬 vs 데이터 전체 삭제 구분 ----
+  {
+    const s3 = api().store;
+    // 16-1 위치만 정렬(데이터 유지)
+    const itemsBefore = Object.keys(s3.getState().items).length;
+    click('#settings-btn');
+    await sleep(60);
+    add('16. 설정 메뉴에 위치만 정렬·전체 비우기 버튼 구분', !!$('#btn-layout-reset') && !!$('#btn-clear-canvas') && !!$('#reset-default') && /위치만 정렬/.test($('#btn-layout-reset').textContent) && /전체 비우기/.test($('#btn-clear-canvas').textContent));
+    const n0 = Object.values(s3.getState().canvas.nodes)[0];
+    s3.moveNodes([{ nodeId: n0.id, x: n0.x + 500, y: n0.y + 300 }], {});
+    await sleep(40);
+    click('#btn-layout-reset');
+    await sleep(120);
+    add('16. 위치만 정렬: 데이터 유지 + 노드가 다시 정돈됨', Object.keys(s3.getState().items).length === itemsBefore && (s3.getState().canvas.nodes[n0.id].x !== n0.x + 500 || s3.getState().canvas.nodes[n0.id].y !== n0.y + 300));
+    // 16-2 전체 비우기: 삭제 범위 안내 + 명시적 확인 모달
+    s3.setSetting('uiFontScale', 1.15);
+    s3.setSetting('notifyMode', 'push');
+    click('#settings-btn');
+    await sleep(60);
+    click('#btn-clear-canvas');
+    await sleep(60);
+    const msg = $('#confirm-message') ? $('#confirm-message').textContent : '';
+    add('16. 전체 비우기 전 삭제 범위 안내 모달(프로젝트·작업·연결·포스트잇·알림 + 설정 보존 안내)', !$('#confirm-modal').hidden && /프로젝트 \d+개/.test(msg) && /작업 \d+개/.test(msg) && /설정/.test(msg), msg.slice(0, 80));
+    // 취소하면 아무 일도 일어나지 않는다
+    click('#confirm-cancel');
+    await sleep(40);
+    add('16. 모달 취소 시 데이터 유지', Object.keys(s3.getState().items).length === itemsBefore);
+    // 다시 열고 확인 → 전체 삭제
+    click('#settings-btn');
+    await sleep(50);
+    click('#btn-clear-canvas');
+    await sleep(50);
+    click('#confirm-ok');
+    await sleep(150);
+    const st3 = s3.getState();
+    add('16. 전체 비우기 후 빈 캔버스(항목·노드·연결 0)', Object.keys(st3.items).length === 0 && Object.keys(st3.canvas.nodes).length === 0 && st3.edges.length === 0 && !!$('#canvas-empty') && $('#canvas-empty').hidden === false);
+    add('16. 사용자 설정은 유지(글자 크기·알림 방식)', st3.settings.uiFontScale === 1.15 && st3.settings.notifyMode === 'push');
+    // 빈 캔버스에서 ＋ 새 노드로 생성
+    click('#btn-add-node');
+    await sleep(100);
+    const st3b = s3.getState();
+    const newItem = Object.values(st3b.items)[0];
+    add('16. 빈 캔버스에서 새 작업 정상 생성(+ 새 노드)', Object.keys(st3b.items).length === 1 && Object.keys(st3b.canvas.nodes).length === 1 && !!newItem, newItem && newItem.title);
+    // 새 노드 제목 입력 후 Enter(연속 입력 종료) → 렌더 오류 없음
+    const inp = $('.node-title-input');
+    if (inp) { inp.value = '첫 작업'; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }
+    await sleep(80);
+    add('16. 빈 캔버스에서 만든 노드 제목 입력 반영', Object.values(s3.getState().items)[0].title === '첫 작업');
+  }
+
   summaryEl.textContent = (failed ? 'FAIL' : 'PASS') + ' — 통과 ' + passed + ' · 실패 ' + failed;
   document.title = (failed ? 'FAIL ' : 'PASS ') + failed + ' ' + (passed + failed);
 }
