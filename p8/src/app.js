@@ -48,8 +48,8 @@ import {
   normalizeTodayLayout,
   DEFAULT_CANVAS_FILTER,
   UI_FONT_SCALES,
-} from './store.js?v=20261228j';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228j';
+} from './store.js?v=20261228k';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=20261228k';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -57,10 +57,10 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=20261228j';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228j';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228j';
-import { createMobileView } from './mobile.js?v=20261228j';
+} from './sync.js?v=20261228k';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=20261228k';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=20261228k';
+import { createMobileView } from './mobile.js?v=20261228k';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
@@ -2045,7 +2045,6 @@ function layoutTodayWidgets(opts) {
         autoH = true;
       }
     }
-    try { const a = JSON.parse(localStorage.getItem('__diagL') || '[]'); a.push({ k: key, lm: l.manualHeight, lh: l.h, lch: l.contentH, manual, nh: naturalH, h, autoH, ov: !!o.override, sv: !!o.save, dr: !!(o.dragState) }); if (a.length > 600) a.shift(); localStorage.setItem('__diagL', JSON.stringify(a)); } catch (e) {}
     items.push({ key, x, rawY: Number.isFinite(l.y) ? Math.round(l.y) : null, y: Number.isFinite(l.y) ? Math.round(l.y) : null, w, h, autoH, contentH, el });
   }
   const resolved = resolveWidgetOverlaps(items, o.order);
