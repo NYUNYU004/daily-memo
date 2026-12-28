@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8"><title>P.Plan r10 — 드래그 5방향 · 줌 안정 · 자동 정렬 반복</title>
-<link rel="stylesheet" href="../styles.css?v=r10-20261228-01">
+<link rel="stylesheet" href="../styles.css?v=r10-20261228-02">
 <style>
   body { margin: 0; padding: 0; overflow: hidden; background: #111; }
   #summary { position: fixed; z-index: 200; left: 8px; top: 8px; right: 8px; max-height: 46vh; overflow: auto; margin: 0; padding: 10px 12px; background: rgba(0,0,0,.82); color: #fff; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; border-radius: 8px; }
@@ -29,8 +29,8 @@
   </div>
 </section>
 <script type="module">
-import { createStore, createEmptyState, getProjectProgress, buildUnifiedLeftModel, canvasAreaOfItem } from '../src/store.js?v=r10-20261228-01';
-import { createCanvasController } from '../src/canvas.js?v=r10-20261228-01';
+import { createStore, createEmptyState, getProjectProgress, buildUnifiedLeftModel, canvasAreaOfItem } from '../src/store.js?v=r10-20261228-02';
+import { createCanvasController } from '../src/canvas.js?v=r10-20261228-02';
 
 const summary = document.querySelector('#summary');
 const root = document.querySelector('#fixture');
@@ -83,7 +83,7 @@ const toWorldScreen = (wx, wy) => { const v = S().canvas.view; const r = vp.getB
 const areaCenterScreen = (key) => {
   const head = document.querySelector('.canvas-area-head[data-area="' + key + '"]');
   const r = head.getBoundingClientRect();
-  return { x: r.left + 40, y: r.top + 90 };
+  return { x: r.left + 60, y: r.top + 50 };
 };
 const canvasView = () => JSON.parse(JSON.stringify(S().canvas.view));
 
@@ -144,7 +144,7 @@ try {
     // 자동 재배치 후에도 줌 유지
     settle();
     check('① 노드 이동 후 줌·팬 유지', S().canvas.view.zoom === zoomBefore.zoom && S().canvas.view.panX === zoomBefore.panX && S().canvas.view.panY === zoomBefore.panY, JSON.stringify(S().canvas.view));
-    check('① 프로젝트↔하단 연결선 없음(shouldShowCanvasEdge)', document.querySelectorAll('#edge-layer .edge').length === 2, 'edges=' + document.querySelectorAll('#edge-layer .edge').length);
+    check('① 프로젝트↔하단 연결선 없음(계층 연결선 1개만)', document.querySelectorAll('#edge-layer .edge').length === 1, 'edges=' + document.querySelectorAll('#edge-layer .edge').length);
     out.push('DIAG① toast=' + JSON.stringify(toasts.slice(-2)) + ' parents=' + JSON.stringify(S().edges.filter((e) => e.to === childA1.id).map((e) => [e.from === projA.id ? 'A' : e.from === projB.id ? 'B' : e.from, e.type])) + ' area=' + canvasAreaOfItem(S(), childA1.id, today) + ' due=' + S().items[childA1.id].dueAt + ' leftUndated=' + buildUnifiedLeftModel(S(), today).undated.map((i) => i.title).join(',') + ' projKids=' + buildUnifiedLeftModel(S(), today).projects.map((p) => p.item.title + ':' + p.children.map((c) => c.item.title).join('/')).join(' | '));
   }
 

@@ -36,8 +36,8 @@ import {
   CANVAS_AREA_LABEL,
   CANVAS_AREA_ORDER,
   addDaysStr,
-} from './store.js?v=r10-20261228-01';
-import { parseExternalTextLines } from './nlp.js?v=r10-20261228-01';
+} from './store.js?v=r10-20261228-02';
+import { parseExternalTextLines } from './nlp.js?v=r10-20261228-02';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -2651,8 +2651,9 @@ export function createCanvasController({ store, root, ui }) {
       if (key === 'projects') continue; // 하단 독립 작업 영역만 — 프로젝트 영역은 자유 배치
       const a = g.areas[key];
       if (!a || !a.show || a.x == null) continue;
-      // 헤더 행 또는 해당 열의 세로 밴드
-      if (wx >= a.x && wx <= a.x + a.w && wy >= a.y - 8 && wy <= a.y + Math.max(a.h || 0, 100) + 24) return key;
+      // 헤더 행 또는 해당 열의 세로 밴드 — 카드 아래 빈 공간까지 넉넉히 드롭 가능하게(열끼리는 가로 40px 간격으로 겹치지 않음)
+      const bandH = Math.max(a.h || 0, 200) + 180;
+      if (wx >= a.x && wx <= a.x + a.w && wy >= a.y - 8 && wy <= a.y + bandH) return key;
     }
     return null;
   }
