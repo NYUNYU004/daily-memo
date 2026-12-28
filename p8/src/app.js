@@ -2430,10 +2430,15 @@ function finishWidgetDrag(cancelled) {
   }
   // 리사이즈(e/s/se): 크기 저장 + 같은/겹치는 열의 아래 위젯은 컴팩트 배치로 자동 밀착(빈 공간 없음)
   const card = d.card;
+  // 콘텐츠 자연 높이는 높이 제한을 풀고 측정해야 한다(늘어난 카드의 scrollHeight 는 clientHeight 까지 포함되므로)
+  const wasAuto = card.classList.contains('is-autoh');
+  card.style.height = 'auto';
+  card.classList.add('is-autoh');
   const bodyEl = card.querySelector ? card.querySelector('.tv-w-body') : null;
   const headEl = card.querySelector ? card.querySelector('.tv-w-head') : null;
   const extraEl = card.querySelector ? card.querySelector('.tv-quick-form') : null;
   const naturalH = Math.max(T_WIDGET_MIN_H, Math.round((bodyEl ? bodyEl.scrollHeight : 0) + (headEl ? headEl.offsetHeight : 44) + (extraEl ? extraEl.offsetHeight : 0) + 2));
+  void wasAuto;
   override[d.key] = {
     xPct: Math.round((d.cur.x / containerW) * 10000) / 100,
     y: Math.round(d.cur.y),
