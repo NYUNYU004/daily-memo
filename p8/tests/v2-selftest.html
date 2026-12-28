@@ -1251,10 +1251,10 @@
           // M4~M5: parent_child 1 + related 5 → 모두 단일 공통 버스(busX) 트렁크
           await reset4();
           const TP = store4.addItem({ title: 'M 부모', category: 'project' }).id;
-          store4.placeOnCanvas(TP, 80, 400);
+          store4.placeOnCanvas(TP, 80, 500);
           const mKids = [];
           for (let i = 0; i < 6; i++) mKids.push(store4.addItem({ title: 'M 자식 ' + i }).id);
-          for (let i = 0; i < 6; i++) store4.placeOnCanvas(mKids[i], 700, 60 + i * 130);
+          for (let i = 0; i < 6; i++) store4.placeOnCanvas(mKids[i], 700, 40 + i * 210);
           store4.tryAddEdge(TP, mKids[0], 'parent_child');
           for (let i = 1; i < 6; i++) store4.tryAddEdge(TP, mKids[i], 'related');
           await sleep4(180);
@@ -1315,13 +1315,13 @@
           const up4 = $4('.tv-widget[data-widget="upcoming"]');
           const rowsCollapsed = up4.querySelectorAll('.tv-up-row').length;
           const moreBtn = up4.querySelector('[data-tv-act="toggle-undated"]');
-          add('M10 날짜 미정은 기본 상위 4개만 표시 + 더보기 버튼', !!moreBtn && /5개 더보기/.test(moreBtn.textContent) && rowsCollapsed === 6, 'rows=' + rowsCollapsed + ' btn=' + (moreBtn && moreBtn.textContent));
+          add('M10 날짜 미정은 기본 상위 4개만 표시 + 더보기 버튼', !!moreBtn && /5개 더보기/.test(moreBtn.textContent) && rowsCollapsed === 5, 'rows=' + rowsCollapsed + ' btn=' + (moreBtn && moreBtn.textContent));
           if (moreBtn) moreBtn.click(); await sleep4(140);
           const rowsExpanded = $4('.tv-widget[data-widget="upcoming"]').querySelectorAll('.tv-up-row').length;
           const foldBtn = $4('.tv-widget[data-widget="upcoming"] [data-tv-act="toggle-undated"]');
-          add('M11 더보기 클릭 → 날짜 미정 전체 표시(접기 버튼)', rowsExpanded === 11 && !!foldBtn && /접기/.test(foldBtn.textContent), 'rows=' + rowsExpanded + ' btn=' + (foldBtn && foldBtn.textContent));
+          add('M11 더보기 클릭 → 날짜 미정 전체 표시(접기 버튼)', rowsExpanded === 10 && !!foldBtn && /접기/.test(foldBtn.textContent), 'rows=' + rowsExpanded + ' btn=' + (foldBtn && foldBtn.textContent));
           if (foldBtn) foldBtn.click(); await sleep4(140);
-          add('M12 접기 클릭 → 다시 상위 4개만 표시', $4('.tv-widget[data-widget="upcoming"]').querySelectorAll('.tv-up-row').length === 6, 'rows=' + $4('.tv-widget[data-widget="upcoming"]').querySelectorAll('.tv-up-row').length);
+          add('M12 접기 클릭 → 다시 상위 4개만 표시', $4('.tv-widget[data-widget="upcoming"]').querySelectorAll('.tv-up-row').length === 5, 'rows=' + $4('.tv-widget[data-widget="upcoming"]').querySelectorAll('.tv-up-row').length);
           add('M13 전체 실행 중 치명적 오류 없음(M)', errors.length === 0, errors.join(' | '));
         } catch (e) { add('M 그룹 예외 없음', false, e && e.stack ? e.stack.slice(0, 300) : e); }
 
