@@ -38,7 +38,7 @@ import {
   addDaysStr,
   buildUnifiedLeftModel,
   keepVisibleByDoneFilter,
-} from './store.js?v=r12-20261228b';
+} from './store.js?v=r12-20261228c';
 import {
   WS_WIDGET_KEYS,
   WS_WIDGET_TITLE,
@@ -49,8 +49,8 @@ import {
   computeResizeSnap,
   dockInsertIndex,
   defaultWidgetCoords,
-} from './workspace.js?v=r12-20261228b';
-import { parseExternalTextLines } from './nlp.js?v=r12-20261228b';
+} from './workspace.js?v=r12-20261228c';
+import { parseExternalTextLines } from './nlp.js?v=r12-20261228c';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
@@ -7848,7 +7848,7 @@ export function createCanvasController({ store, root, ui }) {
     selectAndFocusNode,
     clearSelection,
     cancelConnect,
-    getSelection: () => ({ nodes: Array.from(selection.nodes), edges: Array.from(selection.edges), stickies: Array.from(selection.stickies) }),
+    getSelection: () => ({ nodes: Array.from(selection.nodes), edges: Array.from(selection.edges), stickies: Array.from(selection.stickies), widgets: Array.from(selection.widgets) }),
     selectionActions,
 
     /** 포스트잇 생성 — 캔버스 영역 한가운데(기본 스틸 블루) */
