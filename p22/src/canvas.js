@@ -4380,19 +4380,27 @@ export function createCanvasController({ store, root, ui }) {
       return;
     }
     if (d.dropMode === 'to-canvas') {
-      // 프로젝트 내부 체크리스트 → 그 자리에 작업 노드 생성(상위·하위 연결 유지)
+      // 프로젝트 내부 체크리스트 → 그 자리에 독립 작업 노드 생성(같은 itemId·데이터 보존, 프로젝트 소속 해제)
       const existingNode = nodeIdOfItem(d.itemId);
       if (existingNode) {
         selectAndFocusNode(existingNode);
         return;
       }
       const w = screenToWorld(e.clientX, e.clientY);
-      const created = store.placeOnCanvas(d.itemId, w.x - 150, w.y - 28, { label: '체크리스트 항목을 캔버스 노드로' });
+      store.beginBatch('체크리스트 항목을 독립 작업 노드로');
+      let created = null;
+      try {
+        created = store.placeOnCanvas(d.itemId, w.x - 150, w.y - 28, { label: '체크리스트 항목을 캔버스 노드로' });
+        if (created) store.detachItems([d.itemId]);
+      } finally {
+        store.endBatch();
+      }
       if (created) {
         selection.nodes.clear();
         selection.nodes.add(created.id);
         render();
-        if (ui && ui.toast) ui.toast(`‘${movedTitle}’을(를) 작업 노드로 꺼냈어요 · 상위 프로젝트 연결 유지`);
+        scheduleIndependentReflow();
+        if (ui && ui.toast) ui.toast(`‘${movedTitle}’을(를) 독립 작업 노드로 꺼냈어요 · 같은 작업 ID 유지`);
       }
       return;
     }
