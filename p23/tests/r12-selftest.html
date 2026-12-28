@@ -656,7 +656,7 @@ async function run() {
     $$('.ws-item-ghost').length === 0 && $$('.ws-dock-ghost').length === 0 && $$('.dragging').length === 0 && !api().canvas._internal.getWsDrag() && !api().canvas._internal.getWsItemDrag() && !api().canvas._internal.getWsResize());
   // G5: 같은 위젯 안 순서 변경
   const todayRowsNow = $$('.ws-w-today > .ws-w-body > .ws-list > .ws-item');
-  const firstId = todayRowsNow[0].dataset.wsItem;
+  const firstIdG = todayRowsNow[0].dataset.wsItem;
   const secondId = todayRowsNow[1].dataset.wsItem;
   const grip2 = todayRowsNow[1].querySelector('.ws-item-grip');
   const g2r = grip2.getBoundingClientRect();
@@ -671,7 +671,7 @@ async function run() {
   })();
   await sleep(300);
   const rowsAfterOrder = $$('.ws-w-today > .ws-w-body > .ws-list > .ws-item').map((r) => r.dataset.wsItem);
-  add('G5. 같은 위젯 안에서 드래그 핸들로 순서 변경', rowsAfterOrder[0] === secondId && rowsAfterOrder.indexOf(firstId) > 0, rowsAfterOrder.join(','));
+  add('G5. 같은 위젯 안에서 드래그 핸들로 순서 변경', rowsAfterOrder[0] === secondId && rowsAfterOrder.indexOf(firstIdG) > 0, rowsAfterOrder.join(','));
 
   /* ================= H. 자동 정렬·잠금 ================= */
   // 오늘 위젯을 프로젝트 노드 위로 겹치게 이동 + 예정 위젯 잠금 + 하단 도킹 유지
