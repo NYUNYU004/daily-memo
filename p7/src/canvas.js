@@ -118,6 +118,7 @@ export function createCanvasController({ store, root, ui }) {
   let stickyMenuId = null; // 더보기 메뉴가 열린 stickyId
   let suppressStickyBlur = false;
   let stickyPointerDownInside = false;
+  let lastNodeDragMovedAt = 0;
 
   /* ------------------------------- helpers ------------------------------- */
 
@@ -1746,7 +1747,14 @@ export function createCanvasController({ store, root, ui }) {
     const actionName = action ? action.dataset.action : null;
 
     if (actionName === 'title' && editing && editing.nodeId === nodeId && editing.kind === 'title') return;
-    if (isInteractive(target)) return; // 버튼 클릭은 click 핸들러에서 처리
+    if (isInteractive(target)) {
+      // 제목을 눌러서도 노드를 끌 수 있다(움직이지 않고 놓으면 기존처럼 클릭 = 완료 처리).
+      if (actionName === 'title') {
+        startNodeDrag(e, nodeEl);
+        return;
+      }
+      return; // 그 밖의 버튼 클릭은 click 핸들러에서 처리
+    }
 
     // 제목 더블클릭 → 편집
 
@@ -2022,6 +2030,7 @@ export function createCanvasController({ store, root, ui }) {
         return;
       }
       if (d.moved) {
+        lastNodeDragMovedAt = Date.now();
         const moves = [];
         for (const [id, st] of d.starts) {
           const dl = d.deltas.get(id);
@@ -2394,6 +2403,8 @@ export function createCanvasController({ store, root, ui }) {
   function onNodeClick(e) {
     const nodeEl = e.target.closest('.node');
     if (!nodeEl) return;
+    // 방금 노드를 드래그로 옮겼다면 그 뒤 따라오는 click 은 무시(완료 토글 방지)
+    if (lastNodeDragMovedAt && Date.now() - lastNodeDragMovedAt < 120) return;
     const nodeId = nodeEl.dataset.nodeId;
     const actionEl = e.target.closest('[data-action]');
     if (!actionEl) { const n=state().canvas.nodes[nodeId]; if(n)ui?.selectItem?.(n.itemId);return; }
@@ -2605,6 +2616,54 @@ export function createCanvasController({ store, root, ui }) {
 
   /* ------------------------------ selection acts -------------------------- */
 
+  /**
+   * 자동 정렬 + FLIP 애니메이션(4-2): 이전 위치에서 새 위치로 부드럽게 이동.
+   *  - 노드·부착 포스트잇 모두 old→new 를 220ms 로 이동(데이터 저장은 store.autoArrange 1커밋 = Undo 1단계).
+   */
+  function animateArrange(opts) {
+    const before = {};
+    for (const [id, n] of Object.entries(state().canvas.nodes)) before[id] = { x: n.x, y: n.y };
+    const beforeSticky = {};
+    for (const [id, st] of Object.entries(state().stickies || {})) beforeSticky[id] = { x: st.x, y: st.y };
+    const res = store.autoArrange(opts);
+    if (!res) return null;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => fn();
+    const after = state();
+    for (const [id, pos] of Object.entries(res.moved)) {
+      const elN = nodeLayer.querySelector(`.node[data-node-id="${id}"]`);
+      if (!elN || !before[id]) continue;
+      const dx = before[id].x - pos.x;
+      const dy = before[id].y - pos.y;
+      if (!dx && !dy) continue;
+      elN.classList.add('arranging');
+      elN.style.left = before[id].x + 'px';
+      elN.style.top = before[id].y + 'px';
+      raf(() => {
+        elN.style.left = pos.x + 'px';
+        elN.style.top = pos.y + 'px';
+        setTimeout(() => elN.classList.remove('arranging'), 260);
+      });
+    }
+    for (const [id, st] of Object.entries(after.stickies || {})) {
+      if (!st.attachedNodeId || !beforeSticky[id]) continue;
+      if (!res.moved[st.attachedNodeId]) continue;
+      const elSt = stickyLayer.querySelector(`.sticky[data-sticky-id="${id}"]`);
+      if (!elSt) continue;
+      const dx = beforeSticky[id].x - st.x;
+      const dy = beforeSticky[id].y - st.y;
+      if (!dx && !dy) continue;
+      elSt.classList.add('arranging');
+      elSt.style.left = beforeSticky[id].x + 'px';
+      elSt.style.top = beforeSticky[id].y + 'px';
+      raf(() => {
+        elSt.style.left = st.x + 'px';
+        elSt.style.top = st.y + 'px';
+        setTimeout(() => elSt.classList.remove('arranging'), 260);
+      });
+    }
+    return res;
+  }
+
   function selectionActions() {
     return {
       groupSelected() {
@@ -2655,9 +2714,8 @@ export function createCanvasController({ store, root, ui }) {
       arrangeSelected() {
         const ids = Array.from(selection.nodes);
         if (!ids.length) return;
-        const res = store.autoArrange({ sizes: Object.fromEntries(sizes), stickySizes: Object.fromEntries(stickySizes), onlyNodeIds: ids });
+        const res = animateArrange({ sizes: Object.fromEntries(sizes), stickySizes: Object.fromEntries(stickySizes), onlyNodeIds: ids });
         if (res) {
-          render();
           if (ui && ui.toast) ui.toast(`선택한 노드 ${Object.keys(res.moved).length}개를 정렬했어요 · 잠금 ${res.skipped.length}개 유지`);
         }
       },
@@ -3071,6 +3129,8 @@ export function createCanvasController({ store, root, ui }) {
     fitView,
     getNodeSizes: () => Object.fromEntries(sizes),
     getStickySizes: () => Object.fromEntries(stickySizes),
+    animateArrange,
+    autoFitSticky,
     setZoom,
     zoomBy,
     centerOnNode,

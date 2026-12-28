@@ -5747,3 +5747,6 @@ body.sticky-resizing .sticky { transform: none !important; box-shadow: none; tra
 .node.dragging, .sticky.dragging, .sticky-item-ghost, .sub-drag-ghost { pointer-events: none !important; }
 .sticky-title, .sticky-item-text { font-size: 13px; }
 .sticky-title { font-size: 13.5px; }
+
+.node.arranging, .sticky.arranging { transition: left 220ms ease, top 220ms ease !important; }
+.node.arranging { transition: left 220ms ease, top 220ms ease, border-color 150ms ease, box-shadow 150ms ease !important; }
