@@ -374,7 +374,12 @@ async function run() {
 }
 
 let started = false;
-iframe.addEventListener('load', () => { if (started) return; started = true; iframe.src = '../index.html?r11s=1&t=' + Date.now(); setTimeout(() => { run().catch((e) => add('예외', false, e && e.stack ? e.stack : e)); }, 500); });
+iframe.addEventListener('load', () => {
+  if (started) return;
+  started = true;
+  setTimeout(() => { run().catch((e) => add('예외', false, e && e.stack ? e.stack : e)); }, 400);
+});
+iframe.src = '../index.html?r11s=1&t=' + Date.now();
 </script>
 </body>
 </html>
