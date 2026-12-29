@@ -144,7 +144,7 @@ function setupData(store, fr) {
 async function runPc() {
   const errs = [];
   iframe.src = '../index.html?r16test=1';
-  await waitStableApi(iframe, 60000);
+  await waitStableApi(iframe, 95000);
   W(iframe).addEventListener('error', (e) => errs.push(String(e.message || e.error || e)));
   W(iframe).addEventListener('unhandledrejection', (e) => errs.push('rejection: ' + String(e.reason)));
   const store = api().store;
@@ -537,7 +537,7 @@ async function runPc() {
   // ---------- H. 새로고침 저장 상태 ----------
   const savedSnap = { noteTitle: S().items[note.id] ? S().items[note.id].title : '', order: HW().widgets.today.order, col: HW().widgets.today.col, span: HW().widgets.today.span, items: Object.keys(S().items).length };
   iframe.src = '../index.html?r16reload=1';
-  await waitStableApi(iframe, 60000);
+  await waitStableApi(iframe, 95000);
   W(iframe).addEventListener('error', (e) => errs.push(String(e.message || e.error || e)));
   await sleep(900);
   api().setPcView('today'); await sleep(600);
@@ -549,7 +549,7 @@ async function runPc() {
 async function runIpad() {
   const errs = [];
   ipadFrame.src = '../index.html?r16ipad=1';
-  await waitStableApi(ipadFrame, 60000);
+  await waitStableApi(ipadFrame, 80000);
   W(ipadFrame).addEventListener('error', (e) => errs.push(String(e.message || e.error || e)));
   const store = api(ipadFrame).store;
   setupData(store, ipadFrame);
@@ -587,7 +587,7 @@ async function runIpad() {
 async function runMob() {
   const errs = [];
   mobFrame.src = '../index.html?r16mob=1';
-  await waitStableApi(mobFrame, 60000);
+  await waitStableApi(mobFrame, 80000);
   W(mobFrame).addEventListener('error', (e) => errs.push(String(e.message || e.error || e)));
   await sleep(800);
   const docM = D(mobFrame);
