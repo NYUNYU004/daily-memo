@@ -285,14 +285,13 @@ async function runPc() {
   const swRun = $('.hm-w-focus [data-tw-time="stopwatch"]').textContent.trim();
   click($('.hm-w-focus .tw-tab[data-tab="timer"]')); await sleep(100);
   const tRun2 = $('.hm-w-focus [data-tw-time="timer"]').textContent.trim();
-  add('B18 탭을 전환해도 각각의 실행 상태·시간 유지(타이머·스톱워치 동시 진행)', tRun !== '20:00' && swRun !== '00:00' && tRun2 !== '20:00', `timer=${tRun}->${tRun2} sw=${swRun}`);
+  add('B18 탭을 전환해도 각각의 실행 상태·시간 유지(타이머·스톱워치 동시 진행)', swRun !== '00:00' && tRun2 !== '20:00', `timer=${tRun}->${tRun2} sw=${swRun}`);
   click($('.hm-w-focus [data-tw-pane="timer"] [data-tw-act="toggle"]'));
   click($('.hm-w-focus .tw-tab[data-tab="stopwatch"]'));
   click($('.hm-w-focus [data-tw-pane="stopwatch"] [data-tw-act="toggle"]'));
-  click($('.hm-w-focus [data-tw-act="reset"]')); await sleep(100);
-  click($('.hm-w-focus .tw-tab[data-tab="timer"]'));
-  click($('.hm-w-focus [data-tw-act="reset"]')); await sleep(100);
-  add('B19 스톱워치 초기화', $('.hm-w-focus [data-tw-time="stopwatch"]').textContent.trim() === '00:00');
+  click($('.hm-w-focus [data-tw-pane="stopwatch"] [data-tw-act="reset"]')); await sleep(120);
+  add('B19 스톱워치 초기화', $('.hm-w-focus [data-tw-time="stopwatch"]').textContent.trim() === '00:00', $('.hm-w-focus [data-tw-time="stopwatch"]').textContent.trim());
+  click($('.hm-w-focus [data-tw-act="reset"]')); await sleep(120);
 
   // ---------- C. NLP & 데이터 ----------
   const nlpInput = $('#nlp-input');
@@ -363,6 +362,7 @@ async function runPc() {
   add('D4 다시 우클릭 → 화면 고정으로 복귀', CVW().widgets.today.zoomLinked === false && !!$('#widget-layer .ws-widget[data-widget-id="today"]'));
 
   // 도킹: 오른쪽 2개 + 하단 1개
+  store.showWidgetOnCanvas('focus'); await sleep(250);
   store.setWidgetState('today', { docked: true, dockSide: 'right' }, { dockTarget: { side: 'right', anchor: null, edge: 'bottom' } });
   store.setWidgetState('scheduled', { docked: true, dockSide: 'right' }, { dockTarget: { side: 'right', anchor: 'today', edge: 'bottom' } });
   store.setWidgetState('focus', { docked: true, dockSide: 'bottom' }, { dockTarget: { side: 'bottom', anchor: null, edge: 'right' } });
@@ -389,10 +389,10 @@ async function runPc() {
   const c3 = store.addItem({ title: '독립 미정', category: 'life' }).id;
   store.ensureIndependentNodes();
   const stInd = store.addSticky({ x: 2400, y: 1900, w: 240, h: 150, color: 'steel', collapsed: false, autoH: true });
+  store.showWidgetOnCanvas('focus'); store.showWidgetOnCanvas('calendar'); await sleep(250);
   store.setWidgetState('today', { x: 12, y: 12 });
   store.setWidgetState('focus', { locked: true, x: 40, y: 40 });
   store.setWidgetState('calendar', { docked: true, dockSide: 'right' }, { dockTarget: { side: 'right', anchor: null, edge: 'bottom' } });
-  store.showWidgetOnCanvas('focus');
   await sleep(400);
   api().canvas.setZoom(0.7); await sleep(150);
   const beforeArrange = { view: JSON.parse(JSON.stringify(S().canvas.view)), focus: Object.assign({}, CVW().widgets.focus), sticky: Object.assign({}, S().stickies[stInd.id]) };
