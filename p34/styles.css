@@ -9617,8 +9617,9 @@ button.brand:focus-visible { outline: 2px solid #D5F878; outline-offset: 2px; }
 body:is(.canvas-mode, .today-mode) .topbar { align-items: center; }
 body:is(.canvas-mode, .today-mode) .topbar > #nlp-form {
   flex: 1 1 720px; max-width: 1000px; min-width: 160px; height: 42px;
-  padding: 0 6px 0 12px; gap: 8px; margin: 0 auto;
+  padding: 0 6px 0 12px; gap: 8px; margin: 0;
 }
+body:is(.canvas-mode, .today-mode) .topbar .topbar-right { margin-left: 0; }
 body:is(.canvas-mode, .today-mode) .topbar .nlp-input { font-size: 15px; height: 100%; }
 body:is(.canvas-mode, .today-mode) .topbar .nlp-label { font-size: 12.5px; color: #D5F878; letter-spacing: -0.01em; }
 body:is(.canvas-mode, .today-mode) .topbar .nlp-submit { height: 32px; padding: 0 14px; font-size: 13px; margin-left: auto; }
@@ -9630,7 +9631,7 @@ body:is(.canvas-mode, .today-mode) .topbar > #topbar-date {
 body:is(.canvas-mode, .today-mode) .topbar .tb-date-ico { display: inline-flex; align-items: center; color: #D5F878; }
 body:is(.canvas-mode, .today-mode) .topbar .tb-date-text { white-space: nowrap; }
 body:is(.canvas-mode, .today-mode) .topbar .shared-history { align-items: center; }
-body:is(.canvas-mode, .today-mode) .topbar .topbar-right { align-items: center; }
+body:is(.canvas-mode, .today-mode) .topbar .topbar-right { align-items: center; min-width: 0; }
 body:is(.canvas-mode, .today-mode) .topbar .history-btn,
 body:is(.canvas-mode, .today-mode) .topbar #search-open { width: 38px; height: 38px; }
 
