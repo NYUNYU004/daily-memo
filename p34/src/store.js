@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates, questionCategoryOf } from './question-generator.js?v=r17-20261229b';
-import { WS_WIDGET_KEYS, WS_EXTRA_WIDGET_KEYS, HOME_WIDGET_KEYS, HOME_WIDGET_DEFAULT, WS_WIDGET_DEFAULT, WS_WIDGET_TITLE, defaultWorkspaceState, defaultHomeWorkspace, defaultWidget, normalizeWorkspace, normalizeHomeWorkspace, arrangeFreeElements, defaultWidgetCoords, dockLeaves, pruneDockTree, insertDockTree } from './workspace.js?v=r17-20261229b';
+import { generateLocalQuestionCandidates, questionCategoryOf } from './question-generator.js?v=r17-20261229c';
+import { WS_WIDGET_KEYS, WS_EXTRA_WIDGET_KEYS, HOME_WIDGET_KEYS, HOME_WIDGET_DEFAULT, WS_WIDGET_DEFAULT, WS_WIDGET_TITLE, defaultWorkspaceState, defaultHomeWorkspace, defaultWidget, normalizeWorkspace, normalizeHomeWorkspace, arrangeFreeElements, defaultWidgetCoords, dockLeaves, pruneDockTree, insertDockTree } from './workspace.js?v=r17-20261229c';
 
 export { generateLocalQuestionCandidates, questionCategoryOf };
 export const VERSION = 3;
@@ -2098,9 +2098,9 @@ export function computeAutoLayout(state, layout) {
         // 아래 줄(부모 왼쪽 기준 가로), 오른쪽 열, 위 줄, 왼쪽 열 — 각각 0..3 단계 밀기
         for (let k = 0; k < 4 && !placed; k += 1) {
           for (let s2 = 0; s2 < 4 && !placed; s2 += 1) {
-            const cUnder = { x: a.rx >= 0 ? a.rx : 0, y: ps.h + PAD };
+            const cUnder = { x: 0, y: ps.h + PAD };
             const cRight = { x: ps.w + PAD, y: 0 };
-            const cAbove = { x: a.rx >= 0 ? a.rx : 0, y: -(a.h + PAD) };
+            const cAbove = { x: 0, y: -(a.h + PAD) };
             const cLeft = { x: -(a.w + PAD), y: 0 };
             const pool = [cUnder, cRight, cAbove, cLeft];
             const c = pool[k];

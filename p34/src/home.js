@@ -15,7 +15,7 @@ import {
   getProjectProgress,
   getChildrenIds,
   isProjectItem,
-} from './store.js?v=r17-20261229b';
+} from './store.js?v=r17-20261229c';
 import {
   HOME_WIDGET_KEYS,
   HOME_GRID_GAP,
@@ -32,9 +32,9 @@ import {
   dockPanelEdge,
   pruneDockTree,
   dockLeaves,
-} from './workspace.js?v=r17-20261229b';
-import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229b';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229b';
+} from './workspace.js?v=r17-20261229c';
+import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229c';
+import { createMemoPanel } from './memo-panel.js?v=r17-20261229c';
 
 const GAP = HOME_GRID_GAP;
 const DOCK_ZONE = 72;
@@ -1249,6 +1249,8 @@ export function createHome(props) {
       questionCustomOpen = false; questionSnoozeOpen = false; alertOpen = false; questionIndex = 0;
       const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
       allDoneFlash = remain === 0;
+      // r17 P0.4: 마지막 질문 답변 직후 '확인 완료' 상태를 즉시 그린다(스토어 알림 렌더는 플래그 설정 전에 끝났다)
+      if (allDoneFlash) render();
       if (res && res.ok === false) { if (ui.toast) ui.toast(res.reason || '반영하지 못했어요.', 'warn'); }
       else if (ui.toast) {
         const linked = q0 && q0.linkedItemId && store.getState().items[q0.linkedItemId];
@@ -1408,6 +1410,7 @@ export function createHome(props) {
       questionCustomOpen = false; alertOpen = false; questionIndex = 0;
       const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
       allDoneFlash = remain === 0;
+      if (allDoneFlash) render();
       if (ui.toast) ui.toast('답변을 저장했어요.', 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
       return;
     }

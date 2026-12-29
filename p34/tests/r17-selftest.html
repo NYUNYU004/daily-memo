@@ -263,7 +263,7 @@ async function runPc() {
   firstChoice.click(); await sleep(500);
   const modelAfter = api().getNotificationModel();
   const nextQ = $('.tv-q-text').textContent.trim();
-  add('C7 P0.4 답변 완료 → 상태 갱신(확인 필요 감소) 후 다음 질문 표시', modelAfter.counts.due === dueBefore - 1 && nextQ !== qText1, `due ${dueBefore}->${modelAfter.counts.due} next="${nextQ}"`);
+  add('C7 P0.4 답변 완료 → 상태 갱신(확인 필요 감소) 후 다음 질문 표시', modelAfter.counts.due === dueBefore - 1 && nextQ !== qText0, `due ${dueBefore}->${modelAfter.counts.due} next="${nextQ}"`);
   // 남은 필수 질문 모두 답변
   for (let i = 0; i < 10 && api().getNotificationModel().counts.due > 0; i++) {
     if ($('.hm-alert-card .tv-alert-detail') && $('.hm-alert-card .tv-alert-detail').hidden) { const ln = $('.tv-alert-line'); if (ln) ln.click(); await sleep(150); }
@@ -517,6 +517,8 @@ async function runPc() {
   store.resetTo(W(iframe).__lifeOS.seedInitialState); await sleep(300);
   setupData(store, iframe); await sleep(300);
   api().setPcView('canvas'); await sleep(600);
+  store.showWidgetOnCanvas('focus'); await sleep(500);
+  store.showWidgetOnCanvas('calendar'); await sleep(300);
   api().canvas.render(); await sleep(400);
   // P0.3 위젯 렌더링: 화면 고정 레이어 + 배율들에서 숫자 유지 + 재생성 없음
   const fwEl0 = $('.ws-widget[data-widget-id="focus"] .tw-focus', D(iframe));

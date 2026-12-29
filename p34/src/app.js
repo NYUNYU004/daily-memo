@@ -63,8 +63,8 @@ import {
   isDoneHiddenByFilter,
   RECURRENCE_LABEL,
   isNoteSticky,
-} from './store.js?v=r17-20261229b';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r17-20261229b';
+} from './store.js?v=r17-20261229c';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r17-20261229c';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -72,12 +72,12 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=r17-20261229b';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r17-20261229b';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r17-20261229b';
-import { createMobileView } from './mobile.js?v=r17-20261229b';
-import { createHome } from './home.js?v=r17-20261229b';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229b';
+} from './sync.js?v=r17-20261229c';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r17-20261229c';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r17-20261229c';
+import { createMobileView } from './mobile.js?v=r17-20261229c';
+import { createHome } from './home.js?v=r17-20261229c';
+import { createMemoPanel } from './memo-panel.js?v=r17-20261229c';
 
 const $ = (sel) => document.querySelector(sel);
 let homeController = null;

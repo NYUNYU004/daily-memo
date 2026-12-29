@@ -9855,6 +9855,8 @@ body.canvas-mode .cv-dock { gap: 6px; }
 body.canvas-mode .cv-dock .ws-widget.is-docked { flex: 0 1 auto !important; height: auto !important; max-height: 100%; min-height: 0; width: auto; }
 body.canvas-mode .cv-dock-right .ws-widget.is-docked { width: 100%; }
 body.canvas-mode .cv-dock-bottom .ws-widget.is-docked { min-width: 210px; height: auto !important; max-height: 100%; display: flex; flex-direction: column; }
+body.canvas-mode .ws-dock-cell { align-items: flex-start; }
+body.canvas-mode .ws-dock-cell > .ws-widget.is-docked { align-self: flex-start; }
 body.canvas-mode .cv-dock .ws-widget.is-docked .ws-w-body { flex: 0 1 auto; overflow: auto; max-height: 100%; }
 body.canvas-mode .cv-dock .ws-widget.is-docked.is-collapsed { flex: 0 0 auto !important; height: auto !important; }
 body.canvas-mode .cv-dock .ws-widget.is-docked.is-collapsed .ws-w-body,
