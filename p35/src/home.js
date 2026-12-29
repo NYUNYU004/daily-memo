@@ -601,7 +601,7 @@ export function createHome(props) {
       if (k !== 'calendar' && k !== 'focus') return false;
       const w = ws && ws.widgets && ws.widgets[k];
       if (!w || w.present === false || w.docked) return false;
-      return w.col >= 9;
+      return (w.col + w.span) > 9; // 오른쪽 레일 열(9~11)에 걸쳐 있으면 표시
     });
     const show = !!(metrics && metrics.railActive && inRail);
     railResizer.hidden = !show;
@@ -941,7 +941,8 @@ export function createHome(props) {
   }
   function applyNavWidth(st) {
     if (!navEl) return;
-    const narrow = typeof window !== 'undefined' && window.innerWidth && window.innerWidth <= 760;
+    // 1180px 이하(아이패드·좁은 창)에서는 CSS 반응형 내비 폭(198/188/64px)을 그대로 쓴다
+    const narrow = typeof window !== 'undefined' && window.innerWidth && window.innerWidth <= 1180;
     const w = navWidthOf(st);
     if (narrow) {
       navEl.style.width = '';
@@ -1006,6 +1007,7 @@ export function createHome(props) {
   function onNavPointerDown(e) {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     if (!navEl) return;
+    if (typeof window !== 'undefined' && window.innerWidth && window.innerWidth <= 1180) return;
     e.preventDefault();
     e.stopPropagation();
     const st = store.getState();

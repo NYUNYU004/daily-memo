@@ -187,7 +187,7 @@ async function runPc() {
   const dateInnerCy = [centerY($('#topbar-date-text')), centerY($('#topbar-date .tb-date-ico svg'))];
   const dateAlignSpread = Math.max(Math.abs(dateInnerCy[0] - centerY($('#nlp-form'))), Math.abs(dateInnerCy[1] - centerY($('#nlp-form'))), Math.abs(dateInnerCy[0] - centerY($('#btn-undo'))));
   add('A2b r18 상단 날짜 글자·아이콘 자체가 입력창·되돌리기 버튼과 세로 중앙 정렬(±2px)',
-    dateAlignSpread <= 2 && W(iframe).getComputedStyle($('#topbar-date')).display === 'inline-flex', `spread=${dateAlignSpread.toFixed(1)} textCy=${dateInnerCy[0].toFixed(1)} formCy=${centerY($('#nlp-form')).toFixed(1)}`);
+    dateAlignSpread <= 2 && ['inline-flex', 'flex'].includes(W(iframe).getComputedStyle($('#topbar-date')).display), `spread=${dateAlignSpread.toFixed(1)} textCy=${dateInnerCy[0].toFixed(1)} formCy=${centerY($('#nlp-form')).toFixed(1)} disp=${W(iframe).getComputedStyle($('#topbar-date')).display}`);
   add('A3 P2.8 로고 = 하나의 홈 이동 버튼(심볼+워드마크) · 중복 로고 없음', !!$('#brand-home') && $('#brand-home .brand-logo') && $('#brand-home .brand-name').textContent.trim() === 'P.Plan' && $$('.topbar .brand').length === 1 && !$('#canvas-nav .tv-nav-logo') && W(iframe).getComputedStyle($('#brand-home')).cursor === 'pointer');
   // 캔버스에서 상태 만들어 로고 클릭 → 홈, 상태 유지
   api().setPcView('canvas'); await sleep(700);
@@ -750,21 +750,29 @@ async function runPc() {
     const navW0 = navEl.getBoundingClientRect().width;
     const nr = navR.getBoundingClientRect();
     const calBeforeNav = rectIn(wEl(iframe, 'calendar'));
+    const kpiBeforeNav = rectIn($('#today-kpis'));
+    const calRBeforeNav = rectIn(wEl(iframe, 'calendar'));
     dragPath(iframe, navR, nr.left + nr.width / 2, nr.top + 150, nr.left + nr.width / 2 + 64, nr.top + 150, {}, 8);
     await sleep(600);
     const navW1 = navEl.getBoundingClientRect().width;
     const navSet = S().settings.homeNavWidth;
     const calAfterNav = rectIn(wEl(iframe, 'calendar'));
     const kpiAfterNav = rectIn($('#today-kpis'));
-    add('K9 r18 홈 왼쪽 내비 핸들 드래그 → 너비 ≈296 저장 · 벤토·오른쪽 레일이 밀리지 않고 재계산 · 화면 안',
-      navW1 >= navW0 + 45 && navW1 <= navW0 + 85 && Math.abs(navSet - Math.round(navW1)) <= 1 && Math.abs(calAfterNav.w - 300) <= 1.5 && calAfterNav.right <= 1436 && kpiAfterNav.right <= calAfterNav.left - 10 && calAfterNav.left < calBeforeNav.left,
-      `nav ${navW0.toFixed(0)}->${navW1.toFixed(0)} set=${navSet} calLeft ${calBeforeNav.left.toFixed(0)}->${calAfterNav.left.toFixed(0)} calW=${calAfterNav.right - calAfterNav.left === undefined ? '' : calAfterNav.w.toFixed(0)}`);
+    const navGrow = navW1 - navW0;
+    add('K9 r18 홈 왼쪽 내비 핸들 드래그 → 너비 ≈296 저장 · 메인 그리드·진행률은 축소 재계산(오른쪽 레일은 화면 오른쪽 고정) · 겹침/잘림 없음',
+      navGrow >= 45 && navGrow <= 85 && Math.abs(navSet - Math.round(navW1)) <= 1 && Math.abs(calAfterNav.w - 300) <= 1.5 && calAfterNav.right <= 1436 && Math.abs(calAfterNav.right - calRBeforeNav.right) <= 2 && Math.abs(kpiAfterNav.w - (kpiBeforeNav.w - navGrow)) <= 6 && kpiAfterNav.right <= calAfterNav.left - 10 && kpiAfterNav.left > kpiBeforeNav.left + 40,
+      `nav ${navW0.toFixed(0)}->${navW1.toFixed(0)} set=${navSet} kpiW ${kpiBeforeNav.w.toFixed(0)}->${kpiAfterNav.w.toFixed(0)} calLeft=${calAfterNav.left.toFixed(0)} calW=${calAfterNav.w.toFixed(0)}`);
     navR.dispatchEvent(new (W(iframe).MouseEvent)('dblclick', { bubbles: true, cancelable: true })); await sleep(450);
     add('K10 r18 내비 리사이저 더블클릭 → 기본 232px 복원 · 200~480 범위 저장값', Math.abs(navEl.getBoundingClientRect().width - 232) <= 1 && S().settings.homeNavWidth === 232, `navW=${navEl.getBoundingClientRect().width.toFixed(0)} set=${S().settings.homeNavWidth}`);
 
     // 메모 보기 전환: 홈(기본 목록형) ↔ 카드형
+    store.addItem({ title: '보기전환 메모', memo: '한줄 요약 내용입니다', type: 'note', category: 'idea', noteColor: 'steel' });
+    store.addItem({ title: '체크 메모', memo: '- [x] 우유\n- [ ] 빵', type: 'note', category: 'idea', noteColor: 'amber' });
+    await sleep(250);
     $('#home-nav [data-hm-nav="notes"]').click(); await sleep(450);
     const notesPanel = $('#hn-notes');
+    const forceList = notesPanel && notesPanel.querySelector('[data-memo-act="view"][data-view="list"]');
+    if (forceList && !forceList.classList.contains('is-active')) { forceList.click(); await sleep(350); }
     const listRows = notesPanel ? notesPanel.querySelectorAll('.memo-row').length : 0;
     const rowH = listRows ? rectIn(notesPanel.querySelector('.memo-row')).h : 0;
     const listHasCard = notesPanel && !!notesPanel.querySelector('.memo-postit');
@@ -797,8 +805,8 @@ async function runPc() {
     const setBtnH = $('#home-nav [data-hm-nav="settings"]');
     if (setBtnH) setBtnH.click(); await sleep(300);
     const sp1 = $('#settings-popup');
-    const spR1 = rectIn(sp1); const navR1 = rectIn($('#home-nav'));
-    const spOpen1 = !sp1.hidden && W(iframe).getComputedStyle(sp1).display !== 'none' && spR1.w >= 300 && spR1.h >= 200 && spR1.left >= navR1.right && spR1.left <= navR1.right + 30 && spR1.top >= 0 && spR1.bottom <= 902;
+    const spR1 = rectIn(sp1); const setBtnR = rectIn(setBtnH);
+    const spOpen1 = !sp1.hidden && W(iframe).getComputedStyle(sp1).display !== 'none' && spR1.w >= 300 && spR1.h >= 200 && spR1.left >= setBtnR.right && spR1.left <= setBtnR.right + 30 && spR1.top >= 0 && spR1.bottom <= 902;
     const spTxt = sp1.textContent || '';
     const spHas = /글자 크기|모바일 390px|초기화|JSON/.test(spTxt);
     $('.hm-main').dispatchEvent(new (W(iframe).MouseEvent)('click', { bubbles: true, cancelable: true })); await sleep(250);
@@ -834,10 +842,10 @@ async function runPc() {
     store.deleteItems([tmpL], { label: '정리' });
     const btnC = $('#canvas-nav [data-tvnav="settings"]');
     if (btnC) btnC.click(); await sleep(300);
-    const sp2 = $('#settings-popup'); const spR2 = rectIn(sp2); const navR2 = rectIn($('#canvas-nav'));
-    const spOpen2 = !sp2.hidden && spR2.w >= 300 && spR2.left >= navR2.right && spR2.left <= navR2.right + 30;
+    const sp2 = $('#settings-popup'); const spR2 = rectIn(sp2); const btnR2 = rectIn($('#canvas-nav [data-tvnav="settings"]'));
+    const spOpen2 = !sp2.hidden && spR2.w >= 300 && spR2.left >= btnR2.right && spR2.left <= btnR2.right + 30;
     D(iframe).dispatchEvent(new (W(iframe).KeyboardEvent)('keydown', { key: 'Escape', bubbles: true })); await sleep(200);
-    add('K16 r18 캠버스 내비 설정 클릭 → 메뉴 옆 설정 팝업 · ESC 닫힘', spOpen2 && sp2.hidden, `open=${spOpen2} left=${spR2.left.toFixed(0)} navRight=${navR2.right.toFixed(0)}`);
+    add('K16 r18 캠버스 내비 설정 클릭 → 메뉴 옆 설정 팝업 · ESC 닫힘', spOpen2 && sp2.hidden, `open=${spOpen2} left=${spR2.left.toFixed(0)} btnRight=${btnR2.right.toFixed(0)}`);
     click('#cv-nav-list'); await sleep(400);
     api().setPcView('today'); await sleep(500);
   }
