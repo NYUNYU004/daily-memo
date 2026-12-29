@@ -365,6 +365,8 @@ function handleMemoDropToCanvas(info) {
       if (t.kind === 'node' && t.nodeId) patch.attachedNodeId = t.nodeId;
       store.placeNoteOnCanvas(info.noteId, patch, { label: '메모 포스트잇 이동' });
       canvas.render();
+      if (canvasMemoPanel) canvasMemoPanel.render();
+      if (homeController && homeController.memoPanel) homeController.memoPanel.render();
       if (canvas.focusSticky) canvas.focusSticky(info.noteId);
       if (toast) toast(`이미 배치된 메모예요 — 포스트잇을 새 위치로 옮겼어요${t.kind === 'node' ? ' · 노드에 소속' : ''}. (중복 생성 없음)`, 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); canvas.render(); } });
       return;
@@ -380,6 +382,8 @@ function handleMemoDropToCanvas(info) {
     const st = store.placeNoteOnCanvas(info.noteId, patch, { label: '메모를 캔버스에 배치' });
     if (!st) return;
     canvas.render();
+    if (canvasMemoPanel) canvasMemoPanel.render();
+    if (homeController && homeController.memoPanel) homeController.memoPanel.render();
     if (canvas.focusSticky) canvas.focusSticky(st.id);
     if (toast) toast(`‘${n.title || '메모'}’을(를) 캔버스 포스트잇으로 배치했어요 — 메모 목록과 같은 원본이에요.`, 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); canvas.render(); } });
     return;
@@ -4439,7 +4443,9 @@ document.addEventListener('click', (e) => {
   if (!e.target || !e.target.closest) return;
   // 모바일 뷰에서 연 팝업/시트는 헤더 버튼 클릭 직후 같은 이벤트로 닫히지 않도록 제외한다.
   const fromMobile = !!e.target.closest('#mobile-view');
-  if (qPopupOpen && !fromMobile && !e.target.closest('.bell-wrap') && !e.target.closest('#question-popup')) closeQuestionPopup();
+  // r17 P0.4: 왼쪽 내비 알림/확인 필요 영역을 눌러 연 경우, 같은 클릭 이벤트로 즉시 닫히지 않게 한다
+  const fromAlertTrigger = !!(e.target.closest && (e.target.closest('[data-hm-nav="alerts"]') || e.target.closest('[data-tvnav="alerts"]') || e.target.closest('[data-hm-qact="open-inbox"]')));
+  if (qPopupOpen && !fromMobile && !fromAlertTrigger && !e.target.closest('.bell-wrap') && !e.target.closest('#question-popup')) closeQuestionPopup();
   if (!settingsPopup.hidden && !fromMobile && !e.target.closest('.settings-wrap')) settingsPopup.hidden = true;
   if (syncPopupOpen && !fromMobile && !e.target.closest('.sync-wrap') && !e.target.closest('#sync-popup')) closeSyncPopup();
 });

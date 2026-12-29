@@ -1374,7 +1374,7 @@ export function createHome(props) {
         flashWidget('today');
         return;
       }
-      if (kind === 'alerts') { if (ui.openBell) ui.openBell(nav); return; }
+      if (kind === 'alerts') { e.stopPropagation(); e.preventDefault(); if (ui.openBell) ui.openBell(nav); return; }
       if (kind === 'settings') { if (ui.openSettings) ui.openSettings(); return; }
       return;
     }

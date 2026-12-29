@@ -55,6 +55,7 @@ export function createMemoPanel(container, opts) {
     ghost: null,
   };
   let lastNotesSig = '';
+  let lastTextSig = '';
 
   function notesList() {
     return Object.values(store.getState().items || {})
@@ -120,10 +121,13 @@ export function createMemoPanel(container, opts) {
   function render(force) {
     if (!container) return;
     // 편집 중인 입력 요소(포커스)가 있으면 전체 재렌더를 미룬다(입력 끊김 방지)
+    // r17 P0.1: 단, 배치 상태(캔버스에 놓임/위치 아이콘) 변화는 포커스 중에도 반영한다
     const active = typeof document !== 'undefined' ? document.activeElement : null;
-    if (!force && active && container.contains(active) && active.matches && active.matches('[data-memo-field], .memo-chk-new')) return;
-    const sig = JSON.stringify(notesList().map((n) => [n.id, n.title, n.memo, n.noteColor, n.updatedAt, isPlaced(n)])) + '|' + Array.from(state.expanded).join(',') + '|' + Array.from(state.collapsed || []).join(',') + '|' + state.addMode;
+    const textSig = JSON.stringify(notesList().map((n) => [n.id, n.title, n.memo, n.noteColor, n.updatedAt])) + '|' + Array.from(state.expanded).join(',') + '|' + Array.from(state.collapsed || []).join(',') + '|' + state.addMode;
+    const sig = textSig + '|' + notesList().map((n) => (isPlaced(n) ? 1 : 0)).join('');
     if (!force && sig === lastNotesSig) return;
+    if (!force && active && container.contains(active) && active.matches && active.matches('[data-memo-field], .memo-chk-new') && textSig === lastTextSig) return;
+    lastTextSig = textSig;
     lastNotesSig = sig;
     container.innerHTML = panelHtml();
     // textarea 자동 높이
@@ -256,6 +260,8 @@ export function createMemoPanel(container, opts) {
       startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId,
     };
     e.preventDefault();
+    // 드래그 시작 시 편집 포커스를 해제해 드롭 후 배치 상태가 바로 갱신되게 한다
+    try { if (document.activeElement && document.activeElement !== dragEl && document.activeElement.blur) document.activeElement.blur(); } catch (err) { /* 무시 */ }
     try { dragEl.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
   }
 

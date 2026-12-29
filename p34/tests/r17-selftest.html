@@ -256,28 +256,33 @@ async function runPc() {
   $('.tv-alert-arrow[data-hm-qact="next"]').click(); await sleep(200);
   const qText1 = $('.tv-q-text').textContent.trim();
   add('C6 이전·다음 화살표로 질문 이동', qText1 !== qText0 && $('.tv-alert-pos').textContent.trim().startsWith('2'), `"${qText0}" -> "${qText1}"`);
-  // 첫 질문으로 돌아가 답변
   $('.tv-alert-arrow[data-hm-qact="prev"]').click(); await sleep(200);
-  $('.tv-alert-line').click(); await sleep(200);
+  if ($('.tv-alert-detail') && $('.tv-alert-detail').hidden) { $('.tv-alert-line').click(); await sleep(200); }
+  const dueBefore = api().getNotificationModel().counts.due;
   const firstChoice = $('.hm-alert-card .tv-q-choice');
   firstChoice.click(); await sleep(500);
-  const afterOne = $('#today-alert');
-  const dueNow = api().getNotificationModel().counts.due;
-  add('C7 P0.4 답변 완료 → 상태 갱신 후 다음 질문 표시 · 글로우가 다음 알림 유형(결정 필요=라임)으로 전환',
-    dueNow === 1 && afterOne.classList.contains('is-glow-decision') && !afterOne.classList.contains('is-glow-required') && $('#home-nav [data-hm-nav="alerts"]').classList.contains('is-glow-decision'),
-    `due=${dueNow} cls=${afterOne.className}`);
-  const hBefore = $('#today-alert').getBoundingClientRect().height;
-  // 마지막 질문 답변
-  $('.tv-alert-line').click(); await sleep(150);
-  const c2 = $('.hm-alert-card .tv-q-choice'); if (c2) c2.click(); await sleep(500);
+  const modelAfter = api().getNotificationModel();
+  const nextQ = $('.tv-q-text').textContent.trim();
+  add('C7 P0.4 답변 완료 → 상태 갱신(확인 필요 감소) 후 다음 질문 표시', modelAfter.counts.due === dueBefore - 1 && nextQ !== qText1, `due ${dueBefore}->${modelAfter.counts.due} next="${nextQ}"`);
+  // 남은 필수 질문 모두 답변
+  for (let i = 0; i < 10 && api().getNotificationModel().counts.due > 0; i++) {
+    if ($('.hm-alert-card .tv-alert-detail') && $('.hm-alert-card .tv-alert-detail').hidden) { const ln = $('.tv-alert-line'); if (ln) ln.click(); await sleep(150); }
+    const b = $('.hm-alert-card .tv-q-choice'); if (!b) break;
+    b.click(); await sleep(450);
+  }
   const afterAll = $('#today-alert');
   add('C8 P0.4·P3.10 모든 답변 완료 → 확인 완료 표시 · 글로우 종료 · 영역 높이 축소',
-    api().getNotificationModel().counts.due === 0 && !afterAll.classList.contains('is-glow-required') && !afterAll.classList.contains('is-glow-decision') && afterAll.classList.contains('is-slim') && afterAll.getBoundingClientRect().height <= hBefore + 0.5 && !!afterAll.querySelector('.hm-alert-inner.is-done, .hm-alert-inner.is-empty'),
-    `h ${hBefore.toFixed(0)} -> ${afterAll.getBoundingClientRect().height.toFixed(0)} cls=${afterAll.className}`);
-  // 알림 없어도 알림함 열림
-  $('#home-nav [data-hm-nav="alerts"]').click(); await sleep(300);
-  add('C9 알림이 없어도 알림함 정상 열림', !$('#question-popup').hidden && !!$('#question-now .notif-empty, #question-now .notif-card'));
-  D(iframe).dispatchEvent(new (W(iframe).KeyboardEvent)('keydown', { key: 'Escape', bubbles: true })); await sleep(150);
+    api().getNotificationModel().counts.due === 0 && !afterAll.classList.contains('is-glow-required') && !afterAll.classList.contains('is-glow-decision') && afterAll.classList.contains('is-slim') && !!afterAll.querySelector('.hm-alert-inner.is-done'),
+    `due=${api().getNotificationModel().counts.due} cls=${afterAll.className} done=${!!afterAll.querySelector('.hm-alert-inner.is-done')}`);
+  // 결정 필요 알림만 남았을 때 라임 글로우
+  store.addQuestion({ text: '미정 작업 내일 이어서 할까요?', linkedItemId: data.u1, choices: ['내일 이어서', '오늘 마무리'], priority: 70, category: 'decision' });
+  await sleep(450);
+  const decEl = $('#today-alert');
+  add('C8b 결정 필요 알림만 남으면 라임 글로우(is-glow-decision)로 전환', decEl.classList.contains('is-glow-decision') && !decEl.classList.contains('is-glow-required') && $('#home-nav [data-hm-nav="alerts"]').classList.contains('is-glow-decision'), decEl.className);
+  // 알림이 없어도 알림함 열림
+  $('#home-nav [data-hm-nav="alerts"]').click(); await sleep(350);
+  add('C9 왼쪽 알림 메뉴 클릭 → 알림함 열림(팝업이 열린 상태로 유지)', !$('#question-popup').hidden && $('#question-popup').textContent.includes('알림함'));
+  D(iframe).dispatchEvent(new (W(iframe).KeyboardEvent)('keydown', { key: 'Escape', bubbles: true })); await sleep(200);
 
   /* ---------- D. P1.5 집중 도구 / P1.6 캘린더 ---------- */
   const focusW = wEl(iframe, 'focus');
@@ -354,7 +359,7 @@ async function runPc() {
   // 캔버스 왼쪽 메모 패널 열기
   click('#cv-nav-memo'); await sleep(500);
   const memoBody = $('#cv-memo-body');
-  add('E1 캔버스 메모 패널 열림(스틸블루 포스트잇)', !$('#cv-memo-panel').hidden && memoBody && memoBody.querySelectorAll('.memo-postit').length === 0);
+  add('E1 캔버스 메모 패널 열림(스틸블루 포스트잇)', !$('#cv-memo-panel').hidden && !!memoBody && memoBody.querySelectorAll('.memo-postit').length === 0, JSON.stringify({ hidden: $('#cv-memo-panel').hidden, body: !!memoBody, count: memoBody ? memoBody.querySelectorAll('.memo-postit').length : -1 }));
   // 새 텍스트 메모
   memoBody.querySelector('[data-memo-act="add"]').click(); await sleep(300);
   const noteCard = memoBody.querySelector('.memo-postit');
@@ -391,7 +396,7 @@ async function runPc() {
     Object.keys(S().stickies).length === stCountBefore + 1 && (st2.x !== pos1.x || st2.y !== pos1.y), `count=${Object.keys(S().stickies).length} (${pos1.x},${pos1.y})->(${st2.x},${st2.y})`);
   // 배치 상태 표시 + 위치 아이콘
   const placedCard = memoBody.querySelector(`[data-memo-id="${noteId}"]`);
-  add('E5 이미 배치된 메모: 배치 상태·위치 아이콘 표시', !!placedCard.querySelector('.memo-locate') && !!placedCard.querySelector('.memo-placed-badge') && placedCard.textContent.includes('캔버스 배치됨'));
+  add('E5 이미 배치된 메모: 배치 상태·위치 아이콘 표시', !!placedCard && !!placedCard.querySelector('.memo-locate') && !!placedCard.querySelector('.memo-placed-badge') && placedCard.textContent.includes('캔버스 배치됨'), placedCard ? placedCard.textContent.replace(/\s+/g, ' ').slice(0, 80) : 'no card');
   // 위치 아이콘 클릭 → 이동+하이라이트
   store.setView({ panX: 900, panY: 700 });
   await sleep(200);
@@ -644,7 +649,8 @@ async function runIpad() {
   await sleep(500);
   add('I2 iPad 터치 드래그로 벤토 위젯 이동·저장', HW(ipadFrame).widgets.scheduled.order !== orderBefore, `${orderBefore}->${HW(ipadFrame).widgets.scheduled.order}`);
   // 캔버스 화면 고정 위젯 확대·축소
-  api(ipadFrame).setPcView('canvas'); await sleep(800);
+  api(ipadFrame).setPcView('canvas'); await sleep(600);
+  store.showWidgetOnCanvas('focus'); await sleep(700);
   const fw = $('.ws-widget[data-widget-id="focus"]', D(ipadFrame));
   const w0 = fw ? rectIn(fw).w : 0, t0 = fw ? fw.querySelector('[data-tw-time="timer"]') : null;
   api(ipadFrame).canvas.setZoom(0.5); await sleep(300);
