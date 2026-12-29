@@ -1,0 +1,1454 @@
+/*
+ * PPLAN (피플랜) r16 — 홈 화면 · 12열 반응형 동적 벤토 그리드
+ *  - 고정 영역: 상단 공통바(app.js) · 좌측 내비게이션
+ *  - 벤토 그리드(12열 · 16px): 고정 카드(오늘 실행 현황 요약 · 확인 필요 알림) + 자유 위젯 6개
+ *    (오늘 · 예정 · 미정 · 진행 중 프로젝트 · 캘린더 · 집중 도구[타이머+스톱워치])
+ *  - 이동 시 주변 카드 자동 재배치 · 드롭 예정 영역 미리보기 · 빈 공간 자동 정리 · 잠금 유지
+ *    · 가로(열 span)/세로(px) 크기 조절 · 자동 저장 · 기본 배치 복원
+ *  - 캔버스와 데이터/설정은 독립(settings.homeWorkspace), 작업 데이터는 단일 itemId 모델 공유.
+ */
+import {
+  buildUnifiedLeftModel,
+  buildNotificationModel,
+  effectiveDueAt,
+  diffDays,
+  getProjectProgress,
+  getChildrenIds,
+  isProjectItem,
+} from './store.js?v=r16-20261229';
+import {
+  HOME_WIDGET_KEYS,
+  HOME_GRID_GAP,
+  WS_WIDGET_TITLE,
+  HOME_WIDGET_DEFAULT,
+  normalizeHomeWorkspace,
+  defaultHomeWorkspace,
+  packHomeBento,
+  bentoColumnsFor,
+  responsiveSpan,
+  responsiveCol,
+  bentoColAt,
+  resizeDockTree,
+  dockPanelEdge,
+  pruneDockTree,
+  dockLeaves,
+} from './workspace.js?v=r16-20261229';
+import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r16-20261229';
+import { createMemoPanel } from './memo-panel.js?v=r16-20261229';
+
+const GAP = HOME_GRID_GAP;
+const DOCK_ZONE = 72;
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function svg(path, size) {
+  return `<svg viewBox="0 0 24 24" width="${size || 18}" height="${size || 18}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+const IC = {
+  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.3 4.3l1.6 1.6M18.1 18.1l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.3 19.7l1.6-1.6M18.1 5.9l1.6-1.6"/>'),
+  calendar: svg('<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+  inbox: svg('<path d="M4 13.5 6.2 5h11.6L20 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-4.5Z"/><path d="M4 13.5h4.5l1.2 2h4.6l1.2-2H20"/>'),
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>'),
+  focus: svg('<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6M9.5 3h5"/>'),
+  lock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>', 16),
+  unlock: svg('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 7.5-1.8"/>', 16),
+  more: svg('<circle cx="5.5" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.1" fill="currentColor" stroke="none"/>', 18),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 16),
+  edit: svg('<path d="M4 20h4l11-11a2.1 2.1 0 0 0-3-3L5 17v3Z"/>', 14),
+  clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 15),
+  bell: svg('<path d="M6 9a6 6 0 1 1 12 0c0 4 1.6 5.6 2 6H4c.4-.4 2-2 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/>', 16),
+  chevD: svg('<path d="m6 9 6 6 6-6"/>', 14),
+  chevR: svg('<path d="m9 6 6 6-6 6"/>', 14),
+  check: svg('<path d="m5 12.5 4.5 4.5L19 7"/>', 14),
+  star: svg('<path d="m12 3.5 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17.4l-5.4 2.9 1.1-6.1L3.2 9.9l6.1-.8L12 3.5Z"/>', 13),
+  grip: svg('<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>', 15),
+};
+const WIDGET_ICON = { today: IC.sun, scheduled: IC.calendar, unscheduled: IC.inbox, projects: IC.folder, calendar: IC.calendar, focus: IC.focus };
+
+function widgetMinH(key) { return (HOME_WIDGET_DEFAULT[key] && HOME_WIDGET_DEFAULT[key].minH) || 110; }
+function widgetMinSpan(key) { return (HOME_WIDGET_DEFAULT[key] && HOME_WIDGET_DEFAULT[key].minSpan) || 2; }
+
+export function createHome(props) {
+  const store = props.store;
+  const ui = props.ui || {};
+  const root = document.getElementById('today-view');
+  const layerEl = document.getElementById('today-cards');
+  const canvasEl = document.getElementById('hm-canvas');
+  const scrollEl = document.getElementById('hm-scrollarea');
+  const stageEl = document.getElementById('hm-stage');
+  const dockRightEl = document.getElementById('hm-dock-right');
+  const dockBottomEl = document.getElementById('hm-dock-bottom');
+  const dockRightResizer = document.getElementById('hm-dock-right-resizer');
+  const dockBottomResizer = document.getElementById('hm-dock-bottom-resizer');
+  const dockPreviewEl = document.getElementById('hm-dock-preview');
+  const placeholderEl = document.getElementById('hm-placeholder');
+  const menuEl = document.getElementById('hm-widget-menu');
+  const navProjectsEl = document.getElementById('hn-projects');
+  const navNotesEl = document.getElementById('hn-notes');
+  const navArchiveEl = document.getElementById('hn-archive');
+  const celebrateEl = document.getElementById('hm-celebrate');
+  const celebrateTitleEl = document.getElementById('hm-celebrate-title');
+  const confettiEl = document.getElementById('hm-confetti');
+
+  if (!root || !layerEl) return { render() {}, onState() {} };
+
+  initTimeWidgets({ store, ui: { toast: ui.toast, openInlineEditor: ui.openInlineEditor } });
+
+  const memoPanel = navNotesEl ? createMemoPanel(navNotesEl, {
+    store,
+    ui: { toast: ui.toast, canvasDropTarget: null, onMemoDrop: null },
+  }) : null;
+
+  let model = null;
+  let hmQuick = null;
+  let hmPrevOpen = false;
+  let drag = null;
+  let dockDrag = null;
+  let menuKey = null;
+  let longPressTimer = null;
+  let longPressFired = false;
+  let longPressStart = null;
+  const navOpen = { projects: false, notes: false, archive: false };
+  let alertOpen = false;
+  let questionIndex = 0;
+  let questionCustomOpen = false;
+  let questionSnoozeOpen = false;
+  let allDoneFlash = false;
+  let packScheduled = false;
+  let curLayout = null;
+
+  const kpiEl = document.createElement('section');
+  kpiEl.id = 'today-kpis';
+  kpiEl.className = 'hm-card hm-kpi-card';
+  kpiEl.setAttribute('aria-label', '오늘 요약');
+  kpiEl.dataset.bentoKey = 'kpi';
+  const alertCardEl = document.createElement('section');
+  alertCardEl.id = 'today-alert';
+  alertCardEl.className = 'hm-card hm-alert-card';
+  alertCardEl.setAttribute('aria-label', '확인 필요');
+  alertCardEl.setAttribute('aria-live', 'polite');
+  alertCardEl.dataset.bentoKey = 'alert';
+
+  /* ----------------------------- 모델 ------------------------------------ */
+  function buildModel(st, today) {
+    const lm = buildUnifiedLeftModel(st, today);
+    const notNote = (i) => !!i && i.type !== 'note';
+    const todayList = (lm.today || []).filter(notNote);
+    const todayDone = todayList.filter((i) => i.status === 'done').length;
+    const prevIncomplete = (lm.overdue || []).filter((i) => notNote(i) && i.status !== 'done' && i.status !== 'optional');
+    const upcoming = (lm.upcoming || []).filter(notNote).slice().sort((a, b) => String(effectiveDueAt(a)).localeCompare(String(effectiveDueAt(b))) || String(a.title).localeCompare(String(b.title)));
+    const undated = (lm.undated || []).filter(notNote);
+    const projects = [];
+    const completedProjects = [];
+    for (const p of lm.projects || []) {
+      const pr = getProjectProgress(st, p.item.id) || { done: 0, total: 0, pct: 0, hasChildren: false };
+      const hasCh = pr.hasChildren !== false && (getChildrenIds(st, p.item.id).length > 0);
+      const total = hasCh ? (pr.total || 0) : 0;
+      const done = hasCh ? (pr.done || 0) : 0;
+      const pct = total > 0 ? pr.pct : 0;
+      const due = effectiveDueAt(p.item);
+      const rec = { item: p.item, done, total, pct, dueDays: due ? diffDays(today, due) : null };
+      if (p.item.status === 'done' || (total > 0 && pct >= 100)) completedProjects.push(rec);
+      else projects.push(rec);
+    }
+    projects.sort((a, b) => (b.item.important ? 1 : 0) - (a.item.important ? 1 : 0) || (a.dueDays == null ? 999 : a.dueDays) - (b.dueDays == null ? 999 : b.dueDays) || String(a.item.title).localeCompare(String(b.item.title)));
+    const archivedProjects = Object.values(st.items || {}).filter((i) => i && i.type === 'task' && isProjectItem(i) && i.status === 'archived');
+    return {
+      lm, todayList, todayDone, todayTotal: todayList.length,
+      pct: todayList.length ? Math.round((todayDone / todayList.length) * 100) : 0,
+      prevIncomplete, upcoming, undated, projects, completedProjects, archivedProjects,
+    };
+  }
+
+  /* --------------------------- 고정 카드: 요약 --------------------------- */
+  function renderKpis(m) {
+    if (!kpiEl) return;
+    const remain = m.todayTotal - m.todayDone;
+    const remainTxt = m.todayTotal === 0 ? '오늘 할 일 없음' : remain > 0 ? `남은 ${remain}개` : '모두 완료';
+    kpiEl.innerHTML = `<div class="hm-kpi-row">
+      <div class="tv-sum-item tv-sum-static tv-sum-progress-cell" data-hm-kpi="completion" title="오늘 진행률 ${m.pct}% · ${m.todayDone}/${m.todayTotal} 완료">
+        <span class="tv-ring" role="img" aria-label="오늘 진행률 ${m.pct}%">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="tv-ring-bg" cx="32" cy="32" r="26"></circle><circle class="tv-ring-fg" cx="32" cy="32" r="26" pathLength="100" style="stroke-dasharray:100;stroke-dashoffset:${100 - m.pct}"></circle></svg>
+          <b class="tv-ring-num">${m.pct}%</b>
+        </span>
+        <span class="tv-sum-col tv-sum-label">오늘 진행률<small>${m.todayDone} / ${m.todayTotal} 완료 · ${remainTxt}</small></span>
+      </div>
+      <div class="hm-kpi-chips">
+        <button type="button" class="hm-kpi-chip" data-hm-kpi="today" title="오늘 위젯으로 이동"><span class="hm-kpi-ico" aria-hidden="true">${IC.sun}</span><b>${m.todayTotal}</b><small>오늘</small></button>
+        <button type="button" class="hm-kpi-chip" data-hm-kpi="scheduled" title="예정 위젯으로 이동"><span class="hm-kpi-ico" aria-hidden="true">${IC.calendar}</span><b>${m.upcoming.length}</b><small>예정</small></button>
+        <button type="button" class="hm-kpi-chip" data-hm-kpi="projects" title="진행 중 프로젝트 위젯으로 이동"><span class="hm-kpi-ico" aria-hidden="true">${IC.folder}</span><b>${m.projects.length}</b><small>프로젝트</small></button>
+        <button type="button" class="hm-kpi-chip" data-hm-kpi="overdue" title="이전 미완료 펼치기"><span class="hm-kpi-ico" aria-hidden="true">${IC.clock}</span><b class="${m.prevIncomplete.length ? 'is-overdue' : ''}">${m.prevIncomplete.length}</b><small>기한 초과</small></button>
+      </div>
+    </div>`;
+  }
+
+  /* --------------------------- 고정 카드: 확인 필요 ----------------------- */
+  function renderAlert() {
+    if (!alertCardEl) return;
+    const st = store.getState();
+    const notif = buildNotificationModel(st, store.today(), store.now());
+    const due = notif.due || [];
+    const count = due.length;
+    const badge = document.getElementById('tv-nav-alert-count');
+    if (badge) { badge.textContent = String(count); badge.hidden = !count; }
+    if (!count) {
+      const sug = notif.counts && notif.counts.suggestions ? notif.counts.suggestions : 0;
+      const doneHtml = allDoneFlash
+        ? `<div class="hm-alert-inner is-done" data-alert-cat="done"><span class="hm-alert-tag is-done">${IC.check} 확인 완료</span><span class="hm-alert-none">모두 처리했어요.</span></div>`
+        : `<div class="hm-alert-inner is-empty" data-alert-cat="empty"><span class="hm-alert-tag">${IC.bell} 확인 필요</span><span class="hm-alert-none">지금 확인할 것은 없어요${sug ? ` · 제안 ${sug}개는 알림함에 있어요` : ''}</span></div>`;
+      alertCardEl.innerHTML = doneHtml;
+      return;
+    }
+    if (questionIndex >= count) questionIndex = 0;
+    if (questionIndex < 0) questionIndex = 0;
+    const entry = due[questionIndex];
+    const qid = entry.id;
+    const cat = entry.category || 'decision';
+    const catLabel = cat === 'required' ? '필수 확인' : '결정 필요';
+    const choices = (entry.choices || []).slice(0, 3);
+    const isTodayChoice = (c) => String(c).indexOf('오늘') !== -1;
+    const btns = choices.map((c, i) => {
+      if (i === 0 && isTodayChoice(c)) {
+        return `<button type="button" class="tv-q-choice tv-q-primary" data-hm-qact="confirm" data-qid="${esc(qid)}" title="${esc(c)}">오늘로 확정</button>`;
+      }
+      return `<button type="button" class="tv-q-choice${i === 0 ? ' tv-q-primary' : ''}" data-hm-qact="answer" data-qid="${esc(qid)}" data-choice="${esc(c)}">${esc(c)}</button>`;
+    }).join('');
+    const taskHtml = entry.itemId
+      ? `<button type="button" class="tv-q-task tv-q-task-link" data-hm-qact="item" data-id="${esc(entry.itemId)}" title="노드 캔버스에서 찾아가기">${esc(entry.itemTitle || '알림')}</button>`
+      : `<span class="tv-q-task">${esc(entry.itemTitle || '알림')}</span>`;
+    const isOpen = !!alertOpen;
+    alertCardEl.innerHTML = `<div class="hm-alert-inner${isOpen ? ' is-open' : ''}" data-alert-cat="${cat}" data-tq-id="${esc(qid)}">
+      <span class="hm-alert-tag is-${cat}">${cat === 'required' ? IC.bell : IC.sun} ${catLabel}</span>
+      <div class="tv-alert-main">
+        <div class="tv-alert-line" data-hm-qact="toggle" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}" title="${isOpen ? '접기' : '눌러서 질문과 답변 보기'}">
+          ${taskHtml}
+          <p class="tv-q-text">${esc(entry.text || '')}</p>
+          <span class="tv-alert-open-hint" aria-hidden="true">${isOpen ? '접기' : '답하기'}</span>
+        </div>
+        <div class="tv-alert-detail"${isOpen ? '' : ' hidden'}>
+          ${choices.length ? `<div class="tv-q-choices">${btns}</div>` : ''}
+          <div class="tv-q-custom-row">
+            <button type="button" class="tv-q-link" data-hm-qact="custom-toggle" data-qid="${esc(qid)}" aria-expanded="${questionCustomOpen ? 'true' : 'false'}">직접 입력</button>
+            <span class="tv-q-dot" aria-hidden="true">·</span>
+            <button type="button" class="tv-q-link" data-hm-qact="snooze-toggle" data-qid="${esc(qid)}" aria-expanded="${questionSnoozeOpen ? 'true' : 'false'}">나중에 답하기</button>
+          </div>
+          ${questionCustomOpen || !choices.length
+            ? `<form class="tv-q-form" data-hm-qfree="${esc(qid)}"><input type="text" class="tv-q-input" data-hm-qinput-free placeholder="답변을 입력하세요" aria-label="직접 답변" autocomplete="off" /><button type="submit" class="tv-q-choice tv-q-primary">답변</button></form>`
+            : ''}
+          ${questionSnoozeOpen
+            ? `<div class="tv-q-snooze" role="group" aria-label="나중에 답하기">
+                <button type="button" class="tv-q-choice" data-hm-qact="snooze" data-qid="${esc(qid)}" data-mode="1h">1시간 뒤</button>
+                <button type="button" class="tv-q-choice" data-hm-qact="snooze" data-qid="${esc(qid)}" data-mode="3h">3시간 뒤</button>
+                <button type="button" class="tv-q-choice" data-hm-qact="snooze" data-qid="${esc(qid)}" data-mode="tomorrow">내일 오전 9시</button>
+              </div>`
+            : ''}
+        </div>
+      </div>
+      <div class="tv-alert-nav" role="group" aria-label="질문 이동">
+        <button type="button" class="tv-alert-arrow" data-hm-qact="prev" aria-label="이전 질문" title="이전 질문"${questionIndex <= 0 ? ' disabled' : ''}>‹</button>
+        <span class="tv-alert-pos" aria-label="질문 ${questionIndex + 1} / ${count}">${questionIndex + 1} / ${count}</span>
+        <button type="button" class="tv-alert-arrow" data-hm-qact="next" aria-label="다음 질문" title="다음 질문"${questionIndex >= count - 1 ? ' disabled' : ''}>›</button>
+      </div>
+      <button type="button" class="tv-alert-chev" data-hm-qact="toggle" aria-label="${isOpen ? '질문 접기' : '질문 펼치기'}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${isOpen ? '접기' : '펼치기'}">${isOpen ? '⌃' : '⌄'}</button>
+    </div>`;
+  }
+
+  /* ----------------------------- 좌측 내비게이션 -------------------------- */
+  function renderNav(m, st) {
+    document.querySelectorAll('#home-nav [data-hm-nav]').forEach((b) => {
+      const k = b.dataset.hmNav;
+      b.classList.toggle('is-active', k === 'home');
+      b.classList.toggle('is-open', !!navOpen[k]);
+      b.setAttribute('aria-expanded', (k === 'projects' || k === 'notes' || k === 'archive') ? String(!!navOpen[k]) : 'false');
+    });
+    if (navProjectsEl) {
+      navProjectsEl.hidden = !navOpen.projects;
+      if (navOpen.projects) {
+        const rows = m.projects.map((p) => `<button type="button" class="hm-nav-row" data-hm-act="nav-project" data-id="${esc(p.item.id)}" title="${esc(p.item.title)} — 캔버스에서 보기">
+            <span class="hm-nav-row-title">${esc(p.item.title)}</span>
+            <span class="hm-nav-row-meta">${p.total ? `${p.done}/${p.total} · ${p.pct}%` : '하위 없음'}</span>
+          </button>`).join('');
+        const doneRows = m.completedProjects.map((p) => `<button type="button" class="hm-nav-row is-done" data-hm-act="nav-project" data-id="${esc(p.item.id)}" title="${esc(p.item.title)} — 캔버스에서 보기">
+            <span class="hm-nav-row-title">${esc(p.item.title)}</span>
+            <span class="hm-nav-row-meta">완료 100%</span>
+          </button>`).join('');
+        navProjectsEl.innerHTML = (rows + doneRows) || '<div class="hm-nav-empty">진행 중인 프로젝트가 없어요.</div>';
+      }
+    }
+    if (navNotesEl) {
+      navNotesEl.hidden = !navOpen.notes;
+      if (navOpen.notes && memoPanel) memoPanel.render();
+    }
+    if (navArchiveEl) {
+      navArchiveEl.hidden = !navOpen.archive;
+      if (navOpen.archive) {
+        const archived = m.archivedProjects.slice().sort((a, b) => String(b.archivedAt || '').localeCompare(String(a.archivedAt || '')));
+        const rowsArchived = archived.map((p) => {
+          const pr = getProjectProgress(st, p.id) || { done: 0, total: 0, pct: 0 };
+          return `<div class="hm-nav-row hm-arch-row">
+            <span class="hm-nav-row-title">${esc(p.title)}</span>
+            <span class="hm-nav-row-meta">보관 · ${pr.total ? `${pr.done}/${pr.total}` : '0/0'}</span>
+            <button type="button" class="hm-mini-btn" data-hm-act="archive-restore" data-id="${esc(p.id)}" title="보관함에서 꺼내기">복원</button>
+          </div>`;
+        }).join('');
+        const rowsDone = m.completedProjects.map((p) => `<div class="hm-nav-row hm-arch-row">
+            <span class="hm-nav-row-title">${esc(p.item.title)}</span>
+            <span class="hm-nav-row-meta">완료 100% · ${p.done}/${p.total}</span>
+            <button type="button" class="hm-mini-btn" data-hm-act="archive-put" data-id="${esc(p.item.id)}" title="완료 프로젝트 보관하기">보관하기</button>
+          </div>`).join('');
+        navArchiveEl.innerHTML = (rowsDone + rowsArchived) || '<div class="hm-nav-empty">보관하거나 완료한 프로젝트가 없어요.</div>';
+      }
+    }
+  }
+
+  /* ------------------------------ 위젯 HTML ------------------------------- */
+  function hmRow(it, opts) {
+    const o = opts || {};
+    const done = it.status === 'done';
+    const due = effectiveDueAt(it);
+    const dateHtml = o.showDate && due ? `<span class="hm-item-date" title="원래 마감일 ${esc(due)}">${esc(shortDate(due))}</span>` : '';
+    return `<li class="hm-item${done ? ' is-done' : ''}" data-hm-item="${esc(it.id)}">
+      <button type="button" class="hm-check${done ? ' is-on' : ''}" data-hm-act="check" data-id="${esc(it.id)}" aria-label="${done ? '완료 취소' : '완료 처리'}" title="${done ? '완료 취소' : '완료 처리'}">${done ? '✓' : ''}</button>
+      <button type="button" class="hm-item-title" data-hm-act="title" data-id="${esc(it.id)}" title="${esc(it.title)} — 완료 전환">${esc(it.title)}</button>
+      ${it.important ? `<span class="hm-star" title="중요" aria-label="중요">${IC.star}</span>` : ''}
+      ${dateHtml}
+      <button type="button" class="hm-item-edit" data-hm-act="edit" data-id="${esc(it.id)}" title="상세 편집" aria-label="상세 편집">${IC.edit}</button>
+    </li>`;
+  }
+  function shortDate(d) {
+    const p = String(d || '').split('-').map(Number);
+    if (p.length < 3) return String(d || '');
+    const wd = '일월화수목금토'[new Date(p[0], p[1] - 1, p[2]).getDay()];
+    return `${p[1]}/${p[2]} ${wd}`;
+  }
+  function dateBlock(d) {
+    const p = String(d || '').split('-').map(Number);
+    if (p.length < 3) return { num: String(d || ''), wk: '' };
+    const wd = '일월화수목금토'[new Date(p[0], p[1] - 1, p[2]).getDay()];
+    return { num: String(p[2]).padStart(2, '0'), wk: wd };
+  }
+  function quickFormHtml(key) {
+    if (!hmQuick || hmQuick.key !== key) return '';
+    const dateInput = key === 'scheduled'
+      ? `<input type="date" class="hm-quick-date" data-hm-qdate="${key}" value="${esc(hmQuick.date || '')}" aria-label="예정 날짜" title="예정 날짜" />`
+      : '';
+    return `<form class="hm-quick-form" data-hm-qform="${key}" autocomplete="off">
+      <input type="text" class="hm-quick-input" data-hm-qinput="${key}" value="${esc(hmQuick.draft || '')}" placeholder="${key === 'today' ? '오늘 할 일 추가' : key === 'scheduled' ? '예정 작업 추가' : '날짜 없는 할 일 추가'}" aria-label="${esc(WS_WIDGET_TITLE[key])} 작업 빠른 추가" autocomplete="off" />
+      ${dateInput}
+      <button type="submit" class="hm-quick-submit">추가</button>
+      <button type="button" class="hm-quick-cancel" data-hm-act="quick-cancel" aria-label="취소" title="취소">✕</button>
+    </form>`;
+  }
+
+  function bodyHtml(key, m) {
+    if (key === 'today') {
+      const list = m.todayList;
+      const rows = list.map((it) => hmRow(it, {})).join('');
+      const prevRows = m.prevIncomplete.map((it) => hmRow(it, { showDate: true })).join('');
+      return `<div class="hm-progress-row"><div class="hm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}" aria-label="오늘 진행률 ${m.pct}%"><i style="width:${m.pct}%"></i></div><span class="hm-progress-txt">완료 ${m.todayDone}/${m.todayTotal}</span></div>
+        ${quickFormHtml('today')}
+        <ul class="hm-list">${rows}</ul>
+        ${list.length ? '' : '<div class="hm-empty">오늘 할 일이 없어요.</div>'}
+        ${m.prevIncomplete.length ? `<div class="hm-prev-block">
+          <button type="button" class="hm-prev-toggle" data-hm-act="toggle-prev" aria-expanded="${hmPrevOpen ? 'true' : 'false'}" title="이전 미완료 작업 펼치기/접기">${IC.clock}<span>이전 미완료 ${m.prevIncomplete.length}</span><span class="hm-prev-chev" aria-hidden="true">${hmPrevOpen ? '⌃' : '⌄'}</span></button>
+          ${hmPrevOpen ? `<ul class="hm-list hm-prev-list">${prevRows}</ul>` : ''}
+        </div>` : ''}`;
+    }
+    if (key === 'scheduled') {
+      const groups = new Map();
+      for (const it of m.upcoming) {
+        const d = effectiveDueAt(it);
+        if (!d) continue;
+        if (!groups.has(d)) groups.set(d, []);
+        groups.get(d).push(it);
+      }
+      const dates = Array.from(groups.keys()).sort();
+      if (!dates.length) return `${quickFormHtml('scheduled')}<div class="hm-empty">예정된 작업이 없어요.</div>`;
+      const blocks = dates.map((d) => {
+        const db = dateBlock(d);
+        return `<div class="hm-date-group">
+          <div class="hm-date-box" title="${esc(d)}" aria-label="${esc(shortDate(d))}"><b>${esc(db.num)}</b><span>${esc(db.wk)}</span></div>
+          <ul class="hm-list">${groups.get(d).map((it) => hmRow(it, {})).join('')}</ul>
+        </div>`;
+      }).join('');
+      return `${quickFormHtml('scheduled')}${blocks}`;
+    }
+    if (key === 'unscheduled') {
+      const rows = m.undated.map((it) => hmRow(it, {})).join('');
+      return `${quickFormHtml('unscheduled')}
+        <ul class="hm-list">${rows}</ul>
+        ${m.undated.length ? '' : '<div class="hm-empty">날짜 미정 작업이 없어요.</div>'}
+        <button type="button" class="hm-quick-add" data-hm-act="quick-add" data-key="unscheduled" title="미정 작업 빠른 추가">＋ 빠른 추가</button>`;
+    }
+    if (key === 'projects') {
+      if (!m.projects.length && !m.completedProjects.length) return `${quickFormHtml('projects')}<div class="hm-empty">진행 중인 프로젝트가 없어요.</div>`;
+      const cards = m.projects.map((p) => {
+        const dday = p.dueDays == null ? '' : p.dueDays < 0 ? `D+${-p.dueDays}` : p.dueDays === 0 ? 'D-DAY' : `D-${p.dueDays}`;
+        return `<button type="button" class="hm-proj-card" data-hm-act="project-open" data-id="${esc(p.item.id)}" title="${esc(p.item.title)} — 캔버스에서 보기">
+          <span class="hm-proj-top"><span class="hm-proj-ico" aria-hidden="true">${IC.folder}</span><span class="hm-proj-name">${esc(p.item.title)}</span><span class="hm-proj-pct">${p.pct}%</span></span>
+          <span class="hm-proj-bar"><i style="width:${p.pct}%"></i></span>
+          <span class="hm-proj-meta">${p.total ? `${p.done}/${p.total} 완료` : '하위 작업 없음'}${dday ? ` · <b>${dday}</b>` : ''}</span>
+        </button>`;
+      }).join('');
+      const doneCards = m.completedProjects.length
+        ? `<div class="hm-proj-done-block"><span class="hm-proj-done-label">완료된 프로젝트 ${m.completedProjects.length}</span><div class="hm-proj-grid hm-proj-done">${m.completedProjects.map((p) => `<div class="hm-proj-card is-done" data-hm-act="project-open" data-id="${esc(p.item.id)}" role="button" tabindex="0" title="${esc(p.item.title)} — 캔버스에서 보기"><span class="hm-proj-top"><span class="hm-proj-ico" aria-hidden="true">${IC.check}</span><span class="hm-proj-name">${esc(p.item.title)}</span><span class="hm-proj-pct">100%</span></span><span class="hm-proj-meta">${p.done}/${p.total} 완료</span></button>`).join('')}</div></div>`
+        : '';
+      return `${quickFormHtml('projects')}<div class="hm-proj-grid">${cards}</div>${doneCards}`;
+    }
+    if (key === 'calendar') return `<div class="tw tw-cal" data-tw-cal>${twCalendarHtml()}</div>`;
+    if (key === 'focus') return twFocusHtml();
+    return '';
+  }
+
+  function buildWidgetEl(key, w) {
+    const collapsed = !!w.collapsed;
+    const countMap = {
+      today: model.todayTotal, scheduled: model.upcoming.length, unscheduled: model.undated.length, projects: model.projects.length,
+    };
+    const count = countMap[key];
+    const el = document.createElement('article');
+    el.className = `hm-widget hm-w-${key} hm-card${collapsed ? ' is-collapsed' : ''}${w.locked ? ' is-locked' : ''}${w.h > 0 ? ' is-manualh' : ' is-autoh'}`;
+    el.dataset.hmWidget = key;
+    el.dataset.bentoKey = key;
+    el.tabIndex = 0;
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', `${WS_WIDGET_TITLE[key] || key} 위젯`);
+    const quickable = key === 'today' || key === 'scheduled' || key === 'unscheduled' || key === 'projects';
+    el.innerHTML = `<header class="hm-w-head" data-hm-drag="1">
+        <span class="hm-w-ico" aria-hidden="true">${WIDGET_ICON[key] || IC.folder}</span>
+        <h3 class="hm-w-title">${esc(WS_WIDGET_TITLE[key] || key)}</h3>
+        ${count != null ? `<span class="hm-w-count" title="전체 ${count}개">${count}</span>` : ''}
+        <span class="hm-w-tools">
+          ${quickable ? `<button type="button" class="hm-w-btn" data-hm-act="quick-add" data-key="${key}" aria-label="${esc(WS_WIDGET_TITLE[key])}에 추가" title="작업 추가">${IC.plus}</button>` : ''}
+          <button type="button" class="hm-w-btn hm-w-lock${w.locked ? ' is-on' : ''}" data-hm-act="lock" data-key="${key}" aria-label="${w.locked ? '위치 잠금 해제' : '위치 잠금'}" title="${w.locked ? '위치 잠금 해제' : '위치 잠금'}" aria-pressed="${w.locked ? 'true' : 'false'}">${w.locked ? IC.lock : IC.unlock}</button>
+          <button type="button" class="hm-w-btn" data-hm-act="more" data-key="${key}" aria-label="더보기" title="더보기" aria-haspopup="menu">${IC.more}</button>
+        </span>
+      </header>
+      ${collapsed ? '' : `<div class="hm-w-body">${bodyHtml(key, model)}</div>`}
+      <div class="hm-resize-handle hm-rz-e" data-hm-resize="e" aria-hidden="true" title="드래그해서 너비(열) 조절"></div>
+      <div class="hm-resize-handle hm-rz-s" data-hm-resize="s" aria-hidden="true" title="드래그해서 높이 조절 · 더블클릭하면 내용에 맞춤"></div>
+      <div class="hm-resize-corner" data-hm-resize="se" aria-hidden="true" title="드래그해서 크기 조절"></div>`;
+    return el;
+  }
+
+  /* ----------------------- 벤토 레이아웃 계산·적용 ------------------------ */
+  function gridMetrics() {
+    const width = Math.max(320, canvasEl.clientWidth || layerEl.clientWidth || 900);
+    const cols = bentoColumnsFor(width);
+    const colW = (width - GAP * (cols - 1)) / cols;
+    return { width, cols, colW };
+  }
+  function spanWidth(span, metrics) {
+    return Math.round(span * metrics.colW + (span - 1) * GAP);
+  }
+  function baseSpan(span, cols) {
+    if (cols >= 12) return span;
+    return Math.max(1, Math.min(12, Math.round(span * 12 / cols)));
+  }
+  function baseCol(col, cols) {
+    if (cols >= 12) return col;
+    return Math.max(0, Math.min(11, Math.round(col * 12 / cols)));
+  }
+
+  function computeLayout(ws, overrides, measure) {
+    const metrics = gridMetrics();
+    const { cols, width } = metrics;
+    const fixedSpan = cols >= 12 ? 9 : cols;
+    const items = [];
+    for (const key of HOME_WIDGET_KEYS) {
+      const w = ws.widgets[key];
+      if (!w || w.present === false || w.docked) continue;
+      const ov = (overrides && overrides[key]) || {};
+      const bSpan0 = ov.span != null ? ov.span : w.span;
+      const bCol0 = ov.col != null ? ov.col : w.col;
+      const rSpan = responsiveSpan(bSpan0, cols);
+      const rCol = responsiveCol(bCol0, bSpan0, cols);
+      const span = ov.rSpan != null ? ov.rSpan : (ov.span != null ? responsiveSpan(ov.span, cols) : rSpan);
+      const col = ov.rCol != null ? ov.rCol : (ov.col != null ? responsiveCol(ov.col, bSpan0, cols) : rCol);
+      const mh = ov.measuredH != null ? ov.measuredH : measure(key);
+      items.push({
+        key,
+        order: ov.order != null ? ov.order : w.order,
+        col,
+        span,
+        rCol: col,
+        rSpan: span,
+        locked: w.locked && !ov.unlock ? true : false,
+        x: w.x, y: w.y,
+        measuredH: mh,
+      });
+    }
+    // 잠금 위젯은 packHomeBento 가 px 좌표(x,y)로 고정 배치한다
+    for (const it of items) {
+      if (it.locked) { it.col = it.rCol; it.span = it.rSpan; }
+    }
+    const fixed = [
+      { key: 'kpi', col: 0, span: fixedSpan, h: measure('kpi'), y: 0, order: -2 },
+      { key: 'alert', col: 0, span: fixedSpan, h: measure('alert'), y: 0, order: -1 },
+    ];
+    const res = packHomeBento(items, { cols, width, gap: GAP, fixed });
+    return { metrics, res };
+  }
+
+  function applyPositions(layout, exceptKey) {
+    for (const [key, pos] of Object.entries(layout.res.positions)) {
+      if (key === exceptKey) continue;
+      const el = key === 'kpi' ? kpiEl : key === 'alert' ? alertCardEl : layerEl.querySelector(`.hm-widget[data-hm-widget="${key}"]`);
+      if (!el) continue;
+      el.style.left = `${pos.x}px`;
+      el.style.top = `${pos.y}px`;
+      el.style.width = `${pos.w}px`;
+      const widget = store.getState().settings.homeWorkspace.widgets[key];
+      const manual = widget && widget.h > 0 && key !== 'kpi' && key !== 'alert';
+      if (manual) el.style.height = `${pos.h}px`;
+      else el.style.height = '';
+    }
+    layerEl.style.height = `${Math.max(240, layout.res.height + 28)}px`;
+  }
+
+  function measureMap() {
+    const out = {};
+    out.kpi = kpiEl ? Math.max(64, kpiEl.offsetHeight || 84) : 84;
+    out.alert = alertCardEl ? Math.max(44, alertCardEl.offsetHeight || 52) : 52;
+    layerEl.querySelectorAll('.hm-widget').forEach((el) => {
+      const k = el.dataset.hmWidget;
+      if (k) out[k] = Math.max(60, el.offsetHeight || widgetMinH(k));
+    });
+    return out;
+  }
+
+  function doLayout(ws) {
+    const metrics = gridMetrics();
+    // 먼저 폭을 지정해야 높이 측정이 정확하다
+    for (const key of HOME_WIDGET_KEYS) {
+      const w = ws.widgets[key];
+      if (!w || w.present === false || w.docked) continue;
+      const el = layerEl.querySelector(`.hm-widget[data-hm-widget="${key}"]`);
+      if (!el) continue;
+      const rSpan = responsiveSpan(w.span, metrics.cols);
+      el.style.width = `${spanWidth(rSpan, metrics)}px`;
+    }
+    kpiEl.style.width = `${spanWidth(metrics.cols >= 12 ? 9 : metrics.cols, metrics)}px`;
+    alertCardEl.style.width = `${spanWidth(metrics.cols >= 12 ? 9 : metrics.cols, metrics)}px`;
+    let layout = null;
+    let prevSig = '';
+    for (let pass = 0; pass < 3; pass += 1) {
+      const mm = measureMap();
+      layout = computeLayout(ws, null, (k) => mm[k] || 120);
+      const sig = JSON.stringify(Object.fromEntries(Object.entries(layout.res.positions).map(([k, p]) => [k, [p.x, p.y, p.w, p.h]])));
+      if (sig === prevSig) break;
+      prevSig = sig;
+      applyPositions(layout);
+    }
+    curLayout = layout;
+    return layout;
+  }
+
+  /* ------------------------------ 도킹 렌더 ------------------------------- */
+  function mountDockTree(tree, panels, path, side) {
+    const p = path || '';
+    if (typeof tree === 'string') return panels[tree] || null;
+    if (!tree) return null;
+    const split = document.createElement('div');
+    split.className = `hm-dock-split axis-${tree.axis}`;
+    split.dataset.hmPath = p;
+    const a = document.createElement('div'); a.className = 'hm-dock-cell';
+    const b = document.createElement('div'); b.className = 'hm-dock-cell';
+    a.style.flex = `${tree.ratio} 1 0px`;
+    b.style.flex = `${1 - tree.ratio} 1 0px`;
+    const na = mountDockTree(tree.a, panels, `${p}a`, side);
+    const nb = mountDockTree(tree.b, panels, `${p}b`, side);
+    if (na) a.appendChild(na);
+    if (nb) b.appendChild(nb);
+    const sep = document.createElement('div');
+    sep.className = `hm-dock-sep axis-${tree.axis}`;
+    sep.dataset.hmSep = side || '1';
+    sep.dataset.hmAxis = tree.axis;
+    sep.dataset.hmPath = p;
+    sep.setAttribute('role', 'separator');
+    sep.setAttribute('aria-orientation', tree.axis === 'x' ? 'vertical' : 'horizontal');
+    sep.title = '드래그해서 양쪽 패널 크기 조절';
+    split.append(a, sep, b);
+    return split;
+  }
+
+  function renderWidgets(ws) {
+    if (drag) return;
+    layerEl.querySelectorAll('.hm-widget').forEach((n) => n.remove());
+    if (!kpiEl.parentNode) layerEl.appendChild(kpiEl);
+    if (!alertCardEl.parentNode) layerEl.appendChild(alertCardEl);
+    if (dockRightEl) dockRightEl.innerHTML = '';
+    if (dockBottomEl) dockBottomEl.innerHTML = '';
+    const panels = {};
+    for (const key of HOME_WIDGET_KEYS) {
+      const w = ws.widgets[key];
+      if (!w || w.present === false) continue;
+      const el = buildWidgetEl(key, w);
+      el.dataset.docked = w.docked ? '1' : '0';
+      if (w.docked && (w.dockSide === 'right' || w.dockSide === 'bottom')) {
+        el.classList.add('is-docked');
+        panels[key] = el;
+      } else {
+        layerEl.appendChild(el);
+      }
+    }
+    for (const side of ['right', 'bottom']) {
+      const elD = side === 'right' ? dockRightEl : dockBottomEl;
+      const resizer = side === 'right' ? dockRightResizer : dockBottomResizer;
+      const order = ws.dock[side].order.filter((k) => ws.widgets[k] && ws.widgets[k].docked && ws.widgets[k].present !== false);
+      if (!elD) continue;
+      elD.hidden = order.length === 0;
+      if (resizer) resizer.hidden = order.length === 0;
+      if (order.length) {
+        elD.classList.toggle('has-split', !!ws.dock[side].tree && typeof ws.dock[side].tree !== 'string');
+        if (side === 'right') elD.style.width = `${ws.dock[side].size}px`;
+        else elD.style.height = `${ws.dock[side].size}px`;
+        let effectiveTree = pruneDockTree(ws.dock[side].tree, order);
+        if (!effectiveTree) {
+          for (const k of order) { if (panels[k]) elD.appendChild(panels[k]); }
+        } else {
+          const node = mountDockTree(effectiveTree, panels, '', side);
+          if (node) elD.appendChild(node);
+          for (const k of order) if (!dockLeaves(effectiveTree).includes(k) && panels[k]) elD.appendChild(panels[k]);
+        }
+      }
+    }
+  }
+
+  function applyTimeUpdates() {
+    if (typeof document === 'undefined') return;
+    twRefreshCalendars();
+  }
+
+  /* ------------------------------ 렌더 진입점 ----------------------------- */
+  function render() {
+    if (!root) return;
+    if (drag) return;
+    const st = store.getState();
+    const today = store.today();
+    model = buildModel(st, today);
+    const ws = normalizeHomeWorkspace(st.settings.homeWorkspace);
+    renderKpis(model);
+    renderAlert();
+    renderNav(model, st);
+    renderWidgets(ws);
+    doLayout(ws);
+    requestAnimationFrame(() => {
+      applyTimeUpdates();
+      if (hmQuick) {
+        const inp = root.querySelector(`[data-hm-qinput="${hmQuick.key}"]`);
+        if (inp && inp.focus && document.activeElement !== inp) inp.focus();
+      }
+    });
+    if (!ws.placed && !packScheduled) {
+      packScheduled = true;
+      requestAnimationFrame(() => {
+        packScheduled = false;
+        const ws2 = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+        if (!ws2.placed) packDefaults(ws2);
+      });
+    }
+    const dateEl = document.getElementById('today-date');
+    if (dateEl) dateEl.textContent = dateHeading(today);
+  }
+
+  function dateHeading(today) {
+    const p = String(today || '').split('-').map(Number);
+    if (p.length < 3) return today || '';
+    const wd = '일월화수목금토'[new Date(p[0], p[1] - 1, p[2]).getDay()];
+    return `${p[1]}월 ${p[2]}일 ${wd}요일`;
+  }
+
+  function flashWidget(key) {
+    const el = root.querySelector(`.hm-widget[data-hm-widget="${key}"]`);
+    if (!el) return;
+    if (el.scrollIntoView) {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
+    }
+    el.classList.remove('hm-flash');
+    void el.offsetWidth;
+    el.classList.add('hm-flash');
+    setTimeout(() => el.classList.remove('hm-flash'), 1100);
+  }
+
+  /* --------------------------- 위젯 메뉴(더보기/우클릭) -------------------- */
+  function menuItemsHtml(key) {
+    const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+    const w = ws.widgets[key];
+    if (!w) return '';
+    const canCanvas = key === 'calendar' || key === 'focus';
+    return `
+      <button type="button" class="hm-menu-item" role="menuitem" data-hm-act="lock" data-key="${key}">${w.locked ? '위치 잠금 해제' : '위치 잠금'}</button>
+      <button type="button" class="hm-menu-item" role="menuitem" data-hm-act="collapse" data-key="${key}">${w.collapsed ? '펼치기' : '접기'}</button>
+      <div class="hm-menu-sep" role="separator"></div>
+      ${w.docked ? `<button type="button" class="hm-menu-item" role="menuitem" data-hm-act="undock" data-key="${key}">자유 배치로 꺼내기</button>` : `<button type="button" class="hm-menu-item" role="menuitem" data-hm-act="dock" data-side="right" data-key="${key}">오른쪽에 도킹</button>
+      <button type="button" class="hm-menu-item" role="menuitem" data-hm-act="dock" data-side="bottom" data-key="${key}">하단에 도킹</button>`}
+      ${canCanvas ? `<div class="hm-menu-sep" role="separator"></div><button type="button" class="hm-menu-item" role="menuitem" data-hm-act="canvas-show" data-key="${key}">캔버스에도 표시</button>` : ''}`;
+  }
+
+  function openWidgetMenu(key, x, y) {
+    if (!menuEl) return;
+    menuKey = key;
+    menuEl.innerHTML = menuItemsHtml(key);
+    menuEl.hidden = false;
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    const mw = menuEl.offsetWidth || 170, mh = menuEl.offsetHeight || 200;
+    menuEl.style.left = `${Math.max(8, Math.min(vw - mw - 8, x))}px`;
+    menuEl.style.top = `${Math.max(8, Math.min(vh - mh - 8, y))}px`;
+  }
+  function closeMenu() {
+    if (menuEl) menuEl.hidden = true;
+    menuKey = null;
+  }
+
+  /* ------------------------------ 도킹 미리보기 --------------------------- */
+  function dockTargetAt(clientX, clientY, draggedKey) {
+    const cr = canvasEl.getBoundingClientRect();
+    const dr = dockRightEl && !dockRightEl.hidden ? dockRightEl.getBoundingClientRect() : null;
+    const db = dockBottomEl && !dockBottomEl.hidden ? dockBottomEl.getBoundingClientRect() : null;
+    const inside = (r) => r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+    for (const [side, panel] of [['right', dockRightEl], ['bottom', dockBottomEl]]) {
+      if (!panel || panel.hidden) continue;
+      const panelR = panel.getBoundingClientRect();
+      if (!inside(panelR)) continue;
+      const widgets = Array.from(panel.querySelectorAll('.hm-widget'));
+      for (const wEl of widgets) {
+        if (wEl.dataset.hmWidget === draggedKey) continue;
+        const r = wEl.getBoundingClientRect();
+        if (inside(r)) return { side, anchor: wEl.dataset.hmWidget, edge: dockPanelEdge(r, clientX, clientY), rect: r };
+      }
+      const last = widgets.filter((x) => x.dataset.hmWidget !== draggedKey).pop();
+      return { side, anchor: last ? last.dataset.hmWidget : null, edge: side === 'right' ? 'bottom' : 'right', rect: panelR };
+    }
+    const zone = DOCK_ZONE;
+    const nearRight = cr.right - clientX <= zone && clientX <= cr.right + 4;
+    const nearBottom = cr.bottom - clientY <= zone && clientY <= cr.bottom + 4;
+    if (nearRight && nearBottom) {
+      return (cr.right - clientX) <= (cr.bottom - clientY)
+        ? { side: 'right', anchor: null, edge: 'bottom', rect: null }
+        : { side: 'bottom', anchor: null, edge: 'right', rect: null };
+    }
+    if (nearRight) return { side: 'right', anchor: null, edge: 'bottom', rect: null };
+    if (nearBottom) return { side: 'bottom', anchor: null, edge: 'right', rect: null };
+    return null;
+  }
+  function showDockPreview(target) {
+    if (!dockPreviewEl || !target) return;
+    const { side, edge, rect } = target;
+    dockPreviewEl.hidden = false;
+    dockPreviewEl.className = `hm-dock-preview is-${side}`;
+    let r;
+    if (rect) {
+      const horizontal = edge === 'left' || edge === 'right';
+      r = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      if (horizontal) { r.width *= 0.5; if (edge === 'right') r.left += r.width; }
+      else { r.height *= 0.5; if (edge === 'bottom') r.top += r.height; }
+    } else if (side === 'right') {
+      const sr = stageEl.getBoundingClientRect();
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const wT = Math.min(ws.dock.right.size, sr.width * 0.46);
+      r = { left: sr.right - wT, top: sr.top, width: wT, height: sr.height };
+    } else {
+      const sr = stageEl.getBoundingClientRect();
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const hT = Math.min(ws.dock.bottom.size, sr.height * 0.42);
+      r = { left: sr.left, top: sr.bottom - hT, width: sr.width, height: hT };
+    }
+    Object.assign(dockPreviewEl.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    dockPreviewEl.textContent = `${side === 'right' ? '오른쪽' : '하단'} · ${{ left: '왼쪽에 삽입', right: '오른쪽에 삽입', top: '위에 삽입', bottom: '아래에 삽입' }[edge]}`;
+  }
+  function hideDockPreview() { if (dockPreviewEl) dockPreviewEl.hidden = true; }
+
+  /* ------------------------------ 드래그 이동 ----------------------------- */
+  function onHeadPointerDown(e) {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('button, input, select, textarea, a, form')) return;
+    const head = t.closest('.hm-w-head');
+    if (!head) return;
+    const wEl = head.closest('.hm-widget');
+    if (!wEl) return;
+    const key = wEl.dataset.hmWidget;
+    const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+    const w = ws.widgets[key];
+    if (!w || w.locked || w.docked) return;
+    const pos = curLayout && curLayout.res.positions[key];
+    if (!pos) return;
+    const metrics = gridMetrics();
+    drag = {
+      type: 'move', key, el: wEl, pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY, moved: false,
+      startPos: { x: pos.x, y: pos.y, w: pos.w, h: pos.h, col: pos.col, span: pos.span },
+      metrics, dockTarget: null, preview: null,
+    };
+    e.preventDefault();
+    try { wEl.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+  }
+
+  function buildPreview(d, overrides) {
+    const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+    const mm = measureMap();
+    return computeLayout(ws, overrides, (k) => mm[k] || 120);
+  }
+
+  function onWindowPointerMove(e) {
+    if (dockDrag) { onDockResizeMove(e); return; }
+    if (!drag) return;
+    if (drag.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+
+    if (drag.type === 'move') {
+      const d = drag;
+      d.el.classList.add('is-dragging');
+      const nx = d.startPos.x + dx;
+      const ny = d.startPos.y + dy;
+      d.el.style.left = `${nx}px`;
+      d.el.style.top = `${ny}px`;
+
+      // 도킹 대상 확인(가장자리/도킹 패널)
+      const dockT = dockTargetAt(e.clientX, e.clientY, d.key);
+      if (dockT) {
+        hidePlaceholder();
+        showDockPreview(dockT);
+        d.dockTarget = dockT;
+        d.el.classList.add('is-dock-hover');
+        return;
+      }
+      d.dockTarget = null;
+      d.el.classList.remove('is-dock-hover');
+      hideDockPreview();
+
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const { cols, width } = d.metrics;
+      const span = responsiveSpan(ws.widgets[d.key].span, cols);
+      const col = bentoColAt(nx, width, cols, span, GAP);
+      // 삽입 순서: 현재 레이아웃의 다른 카드 중심선과 포인터 y 비교
+      const others = HOME_WIDGET_KEYS.filter((k) => k !== d.key && ws.widgets[k] && ws.widgets[k].present !== false && !ws.widgets[k].docked)
+        .sort((a, b) => ws.widgets[a].order - ws.widgets[b].order);
+      const pointerCenterY = ny + d.startPos.h / 2;
+      let insertAt = others.length;
+      for (let i = 0; i < others.length; i += 1) {
+        const p = curLayout.res.positions[others[i]];
+        if (!p) continue;
+        if (p.y + p.h / 2 > pointerCenterY) { insertAt = i; break; }
+      }
+      const orderKeys = others.slice();
+      orderKeys.splice(insertAt, 0, d.key);
+      const overrides = { [d.key]: { rCol: col, col: baseCol(col, cols), span: baseSpan(span, cols), rSpan: span } };
+      orderKeys.forEach((k, i) => { overrides[k] = Object.assign({}, overrides[k], { order: i }); });
+      const layout = buildPreview(d, overrides);
+      d.preview = { layout, overrides, orderKeys, col: baseCol(col, cols), span: baseSpan(span, cols) };
+      applyPositions(layout, d.key);
+      const target = layout.res.positions[d.key];
+      if (placeholderEl && target) {
+        placeholderEl.hidden = false;
+        Object.assign(placeholderEl.style, { left: `${target.x}px`, top: `${target.y}px`, width: `${target.w}px`, height: `${target.h}px` });
+      }
+      return;
+    }
+
+    if (drag.type === 'resize') {
+      const d = drag;
+      const { cols, colW, width } = d.metrics;
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const w = ws.widgets[d.key];
+      let rSpan = d.startPos.rSpan;
+      let rCol = d.startPos.rCol;
+      let h = d.startH;
+      if (d.dir === 'e' || d.dir === 'se') {
+        const rawSpan = Math.round((d.startPos.w + dx + GAP) / (colW + GAP));
+        const minRs = Math.max(1, Math.round(responsiveSpan(widgetMinSpan(d.key), cols)));
+        rSpan = Math.max(minRs, Math.min(cols - rCol, rawSpan));
+      }
+      if (d.dir === 's' || d.dir === 'se') {
+        h = Math.max(widgetMinH(d.key), Math.round(d.startH + dy));
+      }
+      const overrides = { [d.key]: { rCol: rCol, rSpan: rSpan, measuredH: h } };
+      // 패커는 col/span(12열 기준) 대신 rCol/rSpan을 쓴다
+      const layout = buildPreview(d, overrides);
+      d.resizePreview = { rSpan, rCol, h, span: baseSpan(rSpan, cols), col: baseCol(rCol, cols) };
+      applyPositions(layout);
+      d.el.classList.add('is-dragging');
+      d.el.style.left = `${layout.res.positions[d.key].x}px`;
+      d.el.style.top = `${layout.res.positions[d.key].y}px`;
+      d.el.style.width = `${layout.res.positions[d.key].w}px`;
+      if (d.dir === 's' || d.dir === 'se') d.el.style.height = `${h}px`;
+      return;
+    }
+  }
+
+  function hidePlaceholder() {
+    if (placeholderEl) placeholderEl.hidden = true;
+  }
+
+  function onWindowPointerUp(e) {
+    if (dockDrag) { finishDockResize(e); return; }
+    if (!drag) return;
+    if (drag.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+    const d = drag;
+    drag = null;
+    hidePlaceholder();
+    hideDockPreview();
+    if (d.el) d.el.classList.remove('is-dragging', 'is-dock-hover');
+    if (!d.moved) { render(); return; }
+
+    if (d.type === 'move') {
+      if (d.dockTarget) {
+        const pos = d.startPos;
+        store.setHomeWidgetState(d.key, { docked: true, dockSide: d.dockTarget.side, dockSize: 0, x: Math.round(pos.x), y: Math.round(pos.y) }, { dockTarget: d.dockTarget, label: `${WS_WIDGET_TITLE[d.key] || d.key} 도킹` });
+        return;
+      }
+      if (!d.preview) { render(); return; }
+      const map = {};
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      for (const k of d.preview.orderKeys) {
+        const pos = d.preview.layout.res.positions[k];
+        if (!pos) continue;
+        const w = ws.widgets[k];
+        if (w.locked) continue;
+        map[k] = { order: d.preview.orderKeys.indexOf(k), col: k === d.key ? d.preview.col : baseCol(pos.col, d.metrics.cols), span: baseSpan(pos.span, d.metrics.cols), y: pos.y };
+      }
+      store.setHomeWidgetPositions(map, { label: '홈 위젯 이동' });
+      return;
+    }
+    if (d.type === 'resize') {
+      if (!d.resizePreview) { render(); return; }
+      const p = d.resizePreview;
+      store.setHomeWidgetState(d.key, { col: p.col, span: p.span, h: p.h > 0 ? p.h : 0, autoH: !(p.h > 0) }, { label: '홈 위젯 크기 변경' });
+      return;
+    }
+  }
+
+  /* ------------------------------ 리사이즈 시작 --------------------------- */
+  function onResizePointerDown(e) {
+    const handle = e.target && e.target.closest ? e.target.closest('[data-hm-resize]') : null;
+    if (!handle) return;
+    const wEl = handle.closest('.hm-widget');
+    if (!wEl) return;
+    const key = wEl.dataset.hmWidget;
+    const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+    const w = ws.widgets[key];
+    if (!w || w.locked || w.docked) return;
+    const pos = curLayout && curLayout.res.positions[key];
+    if (!pos) return;
+    e.preventDefault();
+    e.stopPropagation();
+    drag = {
+      type: 'resize', key, el: wEl, dir: handle.dataset.hmResize,
+      startX: e.clientX, startY: e.clientY, moved: false,
+      metrics: gridMetrics(),
+      startPos: { x: pos.x, y: pos.y, w: pos.w, h: pos.h, rCol: pos.col, rSpan: pos.span },
+      startH: pos.h,
+      pointerId: e.pointerId,
+    };
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+  }
+
+  /* --------------------------- 도크 경계선·전체 크기 ---------------------- */
+  function onDockSepPointerDown(e) {
+    const sep = e.target && e.target.closest ? e.target.closest('.hm-dock-sep[data-hm-sep]') : null;
+    if (!sep) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const side = sep.closest('#hm-dock-right') ? 'right' : 'bottom';
+    const split = sep.parentElement;
+    const tree = normalizeHomeWorkspace(store.getState().settings.homeWorkspace).dock[side].tree;
+    if (!tree || typeof tree === 'string') return;
+    dockDrag = { type: 'sep', side, axis: sep.dataset.hmAxis, split, sep, path: sep.dataset.hmPath || '', pointerId: e.pointerId };
+    try { sep.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+  }
+  function onDockResizeMove(e) {
+    const d = dockDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (d.type === 'sep') {
+      const rect = d.split.getBoundingClientRect();
+      let ratio = d.axis === 'x' ? (e.clientX - rect.left) / Math.max(1, rect.width) : (e.clientY - rect.top) / Math.max(1, rect.height);
+      ratio = Math.max(0.15, Math.min(0.85, ratio));
+      d.ratio = ratio;
+      d.split.children[0].style.flex = `${ratio} 1 0px`;
+      d.split.children[2].style.flex = `${1 - ratio} 1 0px`;
+    } else if (d.type === 'size') {
+      if (d.side === 'right') {
+        const stageR = stageEl.getBoundingClientRect();
+        const w = Math.max(200, Math.min(stageR.width * 0.7, stageR.right - e.clientX));
+        d.size = Math.round(w);
+        dockRightEl.style.width = `${d.size}px`;
+      } else {
+        const stageR = stageEl.getBoundingClientRect();
+        const h = Math.max(200, Math.min(stageR.height * 0.7, stageR.bottom - e.clientY));
+        d.size = Math.round(h);
+        dockBottomEl.style.height = `${d.size}px`;
+      }
+    }
+  }
+  function finishDockResize(e) {
+    const d = dockDrag;
+    if (!d || (d.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== d.pointerId)) return;
+    dockDrag = null;
+    const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+    if (d.type === 'sep' && d.ratio != null) {
+      store.setHomeDockState(d.side, { tree: resizeDockTree(ws.dock[d.side].tree, d.path, d.ratio) }, { label: '홈 도킹 패널 크기 조절' });
+    } else if (d.type === 'size' && d.size != null) {
+      store.setHomeDockState(d.side, { size: d.size }, { label: '홈 도킹 영역 크기 조절' });
+    }
+  }
+  function onDockOverallResizerDown(e, side) {
+    e.preventDefault();
+    e.stopPropagation();
+    dockDrag = { type: 'size', side, pointerId: e.pointerId };
+  }
+
+  /* ------------------------------ 액션 처리 ------------------------------- */
+  function quickSubmit(key) {
+    const title = String((hmQuick && hmQuick.draft) || '').trim();
+    if (!title) {
+      const inp = root.querySelector(`[data-hm-qinput="${key}"]`);
+      if (inp && inp.focus) inp.focus();
+      return;
+    }
+    const today = store.today();
+    let dueAt = null;
+    let scheduledAt = null;
+    if (key === 'today') dueAt = today;
+    else if (key === 'scheduled') {
+      const d = String((hmQuick && hmQuick.date) || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        if (ui.toast) ui.toast('예정 위젯은 날짜를 선택해 주세요.', 'warn');
+        return;
+      }
+      dueAt = d;
+    }
+    const created = store.addItem({ title, type: 'task', category: 'life', dueAt, scheduledAt, source: 'manual' }, { label: `${WS_WIDGET_TITLE[key]} 위젯에 추가` });
+    if (!created) return;
+    hmQuick = null;
+    if (ui.toast) ui.toast(`‘${title}’을(를) ${WS_WIDGET_TITLE[key]}에 추가했어요.`, 'success', {
+      actionLabel: '실행 취소',
+      onAction: () => { store.undo(); },
+    });
+  }
+
+  function handleAct(actEl) {
+    const act = actEl.dataset.hmAct;
+    const key = actEl.dataset.key;
+    const id = actEl.dataset.id;
+    if (act === 'quick-add') {
+      hmQuick = { key, draft: '', date: key === 'scheduled' ? addDays(store.today(), 1) : '' };
+      render();
+      return;
+    }
+    if (act === 'quick-cancel') { hmQuick = null; render(); return; }
+    if (act === 'toggle-prev') { hmPrevOpen = !hmPrevOpen; render(); return; }
+    if (act === 'check' || act === 'title') {
+      if (id) store.toggleDone(id);
+      return;
+    }
+    if (act === 'edit') { if (id && ui.openInlineEditor) ui.openInlineEditor(id, 'today'); return; }
+    if (act === 'lock') {
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const w = ws.widgets[key];
+      if (!w) return;
+      const pos = curLayout && curLayout.res.positions[key];
+      if (w.locked) {
+        store.setHomeWidgetState(key, { locked: false, col: pos ? baseCol(pos.col, gridMetrics().cols) : w.col, span: pos ? baseSpan(pos.span, gridMetrics().cols) : w.span, x: pos ? pos.x : w.x, y: pos ? pos.y : w.y }, { label: '위젯 위치 잠금 해제' });
+      } else {
+        store.setHomeWidgetState(key, { locked: true, x: pos ? pos.x : 0, y: pos ? pos.y : 0 }, { label: '위젯 위치 잠금' });
+      }
+      closeMenu();
+      return;
+    }
+    if (act === 'collapse') {
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const w = ws.widgets[key];
+      if (w) store.setHomeWidgetState(key, { collapsed: !w.collapsed }, { label: w.collapsed ? '위젯 펼치기' : '위젯 접기' });
+      closeMenu();
+      return;
+    }
+    if (act === 'more') {
+      const rect = actEl.getBoundingClientRect();
+      openWidgetMenu(key, rect.right - 180, rect.bottom + 6);
+      return;
+    }
+    if (act === 'dock') {
+      const side = actEl.dataset.side;
+      const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+      const order = ws.dock[side].order.filter((k) => k !== key);
+      const anchor = order.length ? order[order.length - 1] : null;
+      store.setHomeWidgetState(key, { docked: true, dockSide: side, dockSize: 0 }, { dockTarget: { side, anchor, edge: side === 'right' ? 'bottom' : 'right' }, label: `${WS_WIDGET_TITLE[key]} 도킹` });
+      closeMenu();
+      return;
+    }
+    if (act === 'undock') {
+      store.setHomeWidgetState(key, { docked: false, dockSide: null }, { label: '홈 위젯 도킹 해제' });
+      closeMenu();
+      return;
+    }
+    if (act === 'canvas-show') {
+      if (key === 'calendar' || key === 'focus') {
+        store.showWidgetOnCanvas(key);
+        if (ui.toast) ui.toast(`‘${WS_WIDGET_TITLE[key]}’ 위젯을 노드 캔버스에도 표시했어요.`);
+      }
+      closeMenu();
+      return;
+    }
+    if (act === 'project-open' || act === 'nav-project') {
+      if (id && ui.openItemOnCanvas) ui.openItemOnCanvas(id);
+      return;
+    }
+    if (act === 'archive-put') {
+      store.archiveItem(id);
+      if (ui.toast) ui.toast('완료한 프로젝트를 보관함에 넣었어요.', 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
+      return;
+    }
+    if (act === 'archive-restore') {
+      store.restoreArchivedItem(id);
+      if (ui.toast) ui.toast('보관함에서 프로젝트를 복원했어요.', 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
+      return;
+    }
+  }
+
+  function addDays(dateStr, n) {
+    const p = String(dateStr).split('-').map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2]);
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  /* ------------------------------ 확인 필요 액션 -------------------------- */
+  function handleQuestionAct(el) {
+    const act = el.dataset.hmQact;
+    if (act === 'toggle') { alertOpen = !alertOpen; renderAlert(); doLayout(normalizeHomeWorkspace(store.getState().settings.homeWorkspace)); return; }
+    if (act === 'item') { if (el.dataset.id && ui.openItemOnCanvas) ui.openItemOnCanvas(el.dataset.id); return; }
+    if (act === 'prev' || act === 'next') {
+      const dueLen = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
+      if (dueLen > 0) {
+        questionIndex = ((questionIndex + (act === 'next' ? 1 : -1)) % dueLen + dueLen) % dueLen;
+        questionCustomOpen = false; questionSnoozeOpen = false; alertOpen = false;
+        renderAlert(); doLayout(normalizeHomeWorkspace(store.getState().settings.homeWorkspace));
+      }
+      return;
+    }
+    if (act === 'custom-toggle') { questionCustomOpen = !questionCustomOpen; alertOpen = true; renderAlert(); const inp = alertCardEl && alertCardEl.querySelector('[data-hm-qinput-free]'); if (inp && inp.focus) inp.focus(); return; }
+    if (act === 'snooze-toggle') { questionSnoozeOpen = !questionSnoozeOpen; alertOpen = true; renderAlert(); return; }
+    if (act === 'snooze') {
+      const qid = el.dataset.qid;
+      const mode = el.dataset.mode;
+      questionSnoozeOpen = false; alertOpen = false; questionIndex = 0;
+      store.snoozeQuestion(qid, mode);
+      const label = { '1h': '1시간 뒤', '3h': '3시간 뒤', tomorrow: '내일 오전 9시' }[mode] || mode;
+      if (ui.toast) ui.toast(`나중에 다시 알려드릴게요 — ${label}`);
+      return;
+    }
+    if (act === 'answer' || act === 'confirm') {
+      const qid = el.dataset.qid;
+      const choice = act === 'confirm' ? null : el.dataset.choice;
+      const q0 = store.getState().questions.find((x) => x.id === qid);
+      const res = choice == null ? store.confirmQuestionToday(qid) : (store.answerQuestion(qid, choice), { ok: true });
+      questionCustomOpen = false; questionSnoozeOpen = false; alertOpen = false; questionIndex = 0;
+      const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
+      allDoneFlash = remain === 0;
+      if (res && res.ok === false) { if (ui.toast) ui.toast(res.reason || '반영하지 못했어요.', 'warn'); }
+      else if (ui.toast) {
+        const linked = q0 && q0.linkedItemId && store.getState().items[q0.linkedItemId];
+        ui.toast(linked ? `‘${linked.title}’에 반영했어요.` : '답변을 저장했어요.', 'success', {
+          actionLabel: '되돌리기', onAction: () => { store.undo(); },
+        });
+      }
+      return;
+    }
+  }
+
+  /* ------------------------------ 완료 100% 연출 -------------------------- */
+  let progressBaseline = null;
+  let pendingCelebration = null;
+  let checkingCelebrations = false;
+
+  function snapshotProjectProgress(st) {
+    const out = new Map();
+    for (const it of Object.values(st.items || {})) {
+      if (!it || it.type !== 'task' || !isProjectItem(it) || it.status === 'archived' || it.status === 'cancelled') continue;
+      const pr = getProjectProgress(st, it.id);
+      if (!pr || !pr.hasChildren || !(pr.total > 0)) continue;
+      out.set(it.id, { pct: pr.pct, celebrated: it.celebrated === true, title: it.title });
+    }
+    return out;
+  }
+
+  function checkCelebrations(st) {
+    if (checkingCelebrations) return;
+    const cur = snapshotProjectProgress(st);
+    if (!progressBaseline) { progressBaseline = cur; return; }
+    for (const [id, info] of cur) {
+      const prev = progressBaseline.get(id);
+      if (info.pct >= 100 && !info.celebrated && prev && prev.pct < 100) {
+        checkingCelebrations = true;
+        pendingCelebration = { id, title: info.title };
+        store.markProjectCelebrated(id);
+        checkingCelebrations = false;
+        progressBaseline = snapshotProjectProgress(store.getState());
+        showCelebration();
+        return;
+      }
+    }
+    progressBaseline = cur;
+  }
+
+  function showCelebration() {
+    if (!pendingCelebration || !celebrateEl) return;
+    if (celebrateTitleEl) celebrateTitleEl.textContent = `‘${pendingCelebration.title}’`;
+    celebrateEl.hidden = false;
+    fireConfetti();
+  }
+  function fireConfetti() {
+    if (!confettiEl) return;
+    confettiEl.innerHTML = '';
+    const colors = ['#D5F878', '#8FB8E0', '#F1F3F5', '#A6AFBD'];
+    for (let i = 0; i < 36; i += 1) {
+      const sp = document.createElement('i');
+      sp.className = 'hm-confetti-bit';
+      sp.style.left = `${5 + Math.random() * 90}%`;
+      sp.style.background = colors[i % colors.length];
+      sp.style.animationDelay = `${Math.random() * 0.25}s`;
+      sp.style.animationDuration = `${0.9 + Math.random() * 0.7}s`;
+      sp.style.width = `${5 + Math.random() * 5}px`;
+      sp.style.height = `${8 + Math.random() * 8}px`;
+      confettiEl.appendChild(sp);
+    }
+    confettiEl.hidden = false;
+    setTimeout(() => { confettiEl.hidden = true; confettiEl.innerHTML = ''; }, 1700);
+  }
+  function closeCelebration() {
+    if (celebrateEl) celebrateEl.hidden = true;
+    pendingCelebration = null;
+  }
+
+  /* --------------------------- 기본 배치(최초/초기화) --------------------- */
+  function packDefaults() {
+    // 기본 벤토는 store.defaultHomeWorkspace() 와 동일한 col/span/order 를 갖는다 — placed=true 로 저장만 하면 된다.
+    store.setHomeWidgetPositions({
+      today: { col: 0, span: 3, order: 2, x: 0, y: 0, h: 0, autoH: true },
+      scheduled: { col: 3, span: 3, order: 3, x: 0, y: 0, h: 0, autoH: true },
+      unscheduled: { col: 6, span: 3, order: 4, x: 0, y: 0, h: 0, autoH: true },
+      calendar: { col: 9, span: 3, order: 5, x: 0, y: 0, h: 0, autoH: true },
+      focus: { col: 9, span: 3, order: 6, x: 0, y: 0, h: 0, autoH: true },
+      projects: { col: 0, span: 9, order: 7, x: 0, y: 0, h: 0, autoH: true },
+    }, { label: '홈 위젯 기본 배치', history: false });
+  }
+
+  /* ------------------------------ 이벤트 연결 ----------------------------- */
+  root.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (menuEl && !menuEl.hidden && !t.closest('#hm-widget-menu')) closeMenu();
+    if (t.closest('#hn-notes')) return; // 메모 패널은 memo-panel 이 처리
+
+    const qact = t.closest('[data-hm-qact]');
+    if (qact) { e.preventDefault(); handleQuestionAct(qact); return; }
+    const kpi = t.closest('[data-hm-kpi]');
+    if (kpi) {
+      const k = kpi.dataset.hmKpi;
+      if (k === 'today') flashWidget('today');
+      else if (k === 'scheduled') flashWidget('scheduled');
+      else if (k === 'projects') flashWidget('projects');
+      else if (k === 'overdue') { hmPrevOpen = true; flashWidget('today'); render(); }
+      return;
+    }
+    const nav = t.closest('[data-hm-nav]');
+    if (nav) {
+      const kind = nav.dataset.hmNav;
+      if (kind === 'home') { if (ui.setPcView) ui.setPcView('today'); if (scrollEl) scrollEl.scrollTop = 0; return; }
+      if (kind === 'canvas') { if (ui.setPcView) ui.setPcView('canvas'); return; }
+      if (kind === 'projects' || kind === 'notes' || kind === 'archive') {
+        navOpen[kind] = !navOpen[kind];
+        renderNav(model, store.getState());
+        if (kind === 'notes' && navOpen.notes && memoPanel) memoPanel.render();
+        return;
+      }
+      if (kind === 'tasks') {
+        const tc = document.querySelector('.hm-widget[data-hm-widget="today"]');
+        if (tc && tc.classList.contains('is-collapsed')) {
+          store.setHomeWidgetState('today', { collapsed: false }, { label: '오늘 위젯 펼치기' });
+        }
+        flashWidget('today');
+        return;
+      }
+      if (kind === 'alerts') { if (ui.openBell) ui.openBell(); return; }
+      if (kind === 'settings') { if (ui.openSettings) ui.openSettings(); return; }
+      return;
+    }
+    const actEl = t.closest('[data-hm-act]');
+    if (actEl) { e.preventDefault(); handleAct(actEl); return; }
+  });
+
+  root.addEventListener('dblclick', (e) => {
+    const sHandle = e.target && e.target.closest ? e.target.closest('.hm-resize-handle[data-hm-resize="s"], .hm-resize-corner') : null;
+    if (!sHandle) return;
+    const wEl = sHandle.closest('.hm-widget');
+    if (!wEl) return;
+    const key = wEl.dataset.hmWidget;
+    e.preventDefault();
+    e.stopPropagation();
+    store.setHomeWidgetState(key, { autoH: true, h: 0 }, { label: '위젯 높이 자동 맞춤' });
+    if (ui.toast) ui.toast('위젯 높이를 내용에 맞췄어요.');
+  });
+
+  root.addEventListener('submit', (e) => {
+    const form = e.target && e.target.closest ? e.target.closest('[data-hm-qform], [data-hm-qfree]') : null;
+    if (!form) return;
+    e.preventDefault();
+    if (form.dataset.hmQform) { quickSubmit(form.dataset.hmQform); return; }
+    if (form.dataset.hmQfree) {
+      const qid = form.dataset.hmQfree;
+      const inp = form.querySelector('[data-hm-qinput-free]');
+      const val = inp ? inp.value.trim() : '';
+      if (!val) { if (inp && inp.focus) inp.focus(); return; }
+      store.answerQuestion(qid, val);
+      questionCustomOpen = false; alertOpen = false; questionIndex = 0;
+      const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
+      allDoneFlash = remain === 0;
+      if (ui.toast) ui.toast('답변을 저장했어요.', 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
+      return;
+    }
+  });
+
+  root.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t || !t.dataset) return;
+    if (t.dataset.hmQinput && hmQuick) hmQuick.draft = t.value;
+    if (t.dataset.hmQdate && hmQuick) hmQuick.date = t.value;
+  });
+
+  root.addEventListener('keydown', (e) => {
+    const line = e.target && e.target.closest ? e.target.closest('.tv-alert-line') : null;
+    if (line && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      alertOpen = !alertOpen;
+      renderAlert();
+      doLayout(normalizeHomeWorkspace(store.getState().settings.homeWorkspace));
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (menuEl && !menuEl.hidden) { closeMenu(); return; }
+      if (hmQuick) { hmQuick = null; render(); return; }
+    }
+  });
+
+  // 우클릭(캘린더·집중 도구) → '캔버스에도 표시' 메뉴 / 위젯 메뉴
+  root.addEventListener('contextmenu', (e) => {
+    const wEl = e.target && e.target.closest ? e.target.closest('.hm-widget') : null;
+    if (!wEl) return;
+    const key = wEl.dataset.hmWidget;
+    if (key !== 'calendar' && key !== 'focus') return;
+    e.preventDefault();
+    openWidgetMenu(key, e.clientX, e.clientY);
+  });
+
+  // iPad 길게 누르기 → 같은 메뉴
+  root.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    const wEl = e.target && e.target.closest ? e.target.closest('.hm-widget') : null;
+    if (!wEl) return;
+    const key = wEl.dataset.hmWidget;
+    if (key !== 'calendar' && key !== 'focus') return;
+    if (e.target.closest('button, input, textarea, a, form')) return;
+    longPressFired = false;
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressStart = { x: e.clientX, y: e.clientY };
+    longPressTimer = setTimeout(() => {
+      longPressFired = true;
+      longPressTimer = null;
+      openWidgetMenu(key, e.clientX, e.clientY);
+    }, 560);
+  }, true);
+  root.addEventListener('pointermove', (e) => {
+    if (!longPressTimer || !longPressStart || e.pointerType === 'mouse') return;
+    if (Math.hypot(e.clientX - longPressStart.x, e.clientY - longPressStart.y) > 8) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }, true);
+  root.addEventListener('pointerup', () => { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } longPressStart = null; }, true);
+  root.addEventListener('pointercancel', () => { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } longPressStart = null; }, true);
+
+  // 위젯 헤더 드래그·리사이즈 시작
+  root.addEventListener('pointerdown', (e) => {
+    if (longPressFired) { longPressFired = false; return; }
+    if (e.target.closest && e.target.closest('#hn-notes')) return;
+    const handle = e.target && e.target.closest ? e.target.closest('[data-hm-resize]') : null;
+    if (handle) { onResizePointerDown(e); return; }
+    onHeadPointerDown(e);
+  });
+  // 도크 구분선
+  root.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.hm-dock-sep[data-hm-sep]')) onDockSepPointerDown(e);
+  });
+  if (menuEl) {
+    menuEl.addEventListener('click', (e) => {
+      const actEl = e.target && e.target.closest ? e.target.closest('[data-hm-act]') : null;
+      if (!actEl) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleAct(actEl);
+      if (actEl.dataset.hmAct !== 'more') closeMenu();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (menuEl.hidden) return;
+      if (e.target && e.target.closest && (e.target.closest('#hm-widget-menu') || e.target.closest('[data-hm-act="more"]'))) return;
+      closeMenu();
+    });
+  }
+  if (dockRightResizer) dockRightResizer.addEventListener('pointerdown', (e) => onDockOverallResizerDown(e, 'right'));
+  if (dockBottomResizer) dockBottomResizer.addEventListener('pointerdown', (e) => onDockOverallResizerDown(e, 'bottom'));
+  window.addEventListener('pointermove', onWindowPointerMove);
+  window.addEventListener('pointerup', onWindowPointerUp);
+  window.addEventListener('pointercancel', onWindowPointerUp);
+
+  // 완료 연출 팝업 버튼
+  if (celebrateEl) {
+    celebrateEl.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-hm-celebrate]') : null;
+      if (!btn) return;
+      const choice = btn.dataset.hmCelebrate;
+      const pending = pendingCelebration;
+      closeCelebration();
+      if (choice === 'archive' && pending && pending.id) {
+        store.archiveItem(pending.id);
+        if (ui.toast) ui.toast(`‘${pending.title}’을(를) 보관함에 넣었어요.`, 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
+      }
+    });
+  }
+
+  store.subscribe(() => {
+    const st = store.getState();
+    checkCelebrations(st);
+  });
+
+  window.addEventListener('resize', () => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (drag) return;
+        const ws = normalizeHomeWorkspace(store.getState().settings.homeWorkspace);
+        doLayout(ws);
+      });
+    }
+  });
+
+  return {
+    render,
+    checkCelebrations: () => checkCelebrations(store.getState()),
+    resetBaseline: () => { progressBaseline = snapshotProjectProgress(store.getState()); },
+    openNav: (kind) => {
+      if (kind === 'projects' || kind === 'notes' || kind === 'archive') {
+        navOpen[kind] = true;
+        renderNav(model || buildModel(store.getState(), store.today()), store.getState());
+        if (kind === 'notes' && memoPanel) memoPanel.render(true);
+      }
+    },
+    getState: () => ({ navOpen: Object.assign({}, navOpen), layout: curLayout }),
+    memoPanel,
+  };
+}
