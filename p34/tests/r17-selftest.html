@@ -163,7 +163,7 @@ async function runPc() {
   W(iframe).addEventListener('error', (e) => errs.push(String(e.message || e.error || e)));
   W(iframe).addEventListener('unhandledrejection', (e) => errs.push('rejection: ' + String(e.reason)));
   const store = api().store;
-  const data = setupData(store, iframe);
+  let data = setupData(store, iframe);
   api().setPcView('today');
   await sleep(600);
   await waitFor(() => $$('.hm-layer .hm-widget').length === 6, 12000);
@@ -517,7 +517,7 @@ async function runPc() {
     !ex0 && !!pA2 && !!pB2 && !(stOnlyAfter.x === 60 && stOnlyAfter.y === 2400) && !!api().canvas.getSelection(), ex0 ? String(ex0) : `sticky=${stOnlyAfter.x},${stOnlyAfter.y}`);
   // 데이터 복원(앞선 시드로)
   store.resetTo(W(iframe).__lifeOS.seedInitialState); await sleep(300);
-  setupData(store, iframe); await sleep(300);
+  data = setupData(store, iframe); await sleep(300);
   api().setPcView('canvas'); await sleep(600);
   store.showWidgetOnCanvas('focus'); await sleep(500);
   store.showWidgetOnCanvas('calendar'); await sleep(300);
