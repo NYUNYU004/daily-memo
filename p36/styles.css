@@ -15089,3 +15089,114 @@ html[data-theme="light"] body.canvas-mode .canvas-toolbar .tb-btn.tb-primary { c
 html[data-theme="light"] .tw-cal-day.is-today,
 html[data-theme="light"] .tw-cal-day.is-today .tw-cal-num { color: #14260A !important; }
 
+
+/* ============================================================================
+   r19 — 집중 도구 링 프로그레스형 (1안 링 + 2안 통합 컨트롤 바 · 확정 프리셋 10/30/60)
+   - 타이머·스톱워치 모두 원형 SVG 링 안에 시간·상태 텍스트. 스톱워치 아크는 60초마다 1바퀴.
+   - 중간 바: 프리셋 10분/30분/60분 + 직접 입력 + 차분한 아웃라인 적용 버튼(한 줄 통합).
+   - 하단: 50:50 초기화 | 시작/일시정지.
+   ========================================================================== */
+.tw-focus .tw-pane { gap: 9px; }
+.tw-focus .tw-ring-wrap { position: relative; width: 188px; height: 188px; display: flex; align-items: center; justify-content: center; margin: 1px auto 0; flex-shrink: 0; }
+.tw-focus .tw-ring { width: 100%; height: 100%; display: block; transform: rotate(-90deg); }
+.tw-focus .tw-ring-track { fill: none; stroke: #2A313B; stroke-width: 7; }
+.tw-focus .tw-ring-arc { fill: none; stroke: #D4F875; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset 0.25s linear, stroke 0.2s ease; }
+.tw-focus .tw-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 16px; text-align: center; }
+.tw-focus .tw-ring-center .tw-time-lg { font-size: 38px; line-height: 1; letter-spacing: -0.03em; color: #F2F4F6; min-height: 0; }
+.tw-focus .tw-ring-center .tw-time-lg.is-long { font-size: 26px; letter-spacing: -0.04em; }
+.tw-focus .tw-ring-center .tw-state { font-size: 11.5px; font-weight: 600; color: #A6AFBD; min-height: 0; line-height: 1.2; }
+.tw-focus.is-timer-running .tw-pane[data-tw-pane="timer"] .tw-ring-center .tw-time { color: #D4F875; }
+.tw-focus.is-stopwatch-running .tw-pane[data-tw-pane="stopwatch"] .tw-ring-center .tw-time { color: #D4F875; }
+.tw-focus.is-done .tw-pane[data-tw-pane="timer"] .tw-ring-center .tw-time { color: #D4F875; }
+
+/* 중간 통합 컨트롤 바 */
+.tw-focus .tw-bar { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px; border-radius: 12px; background: #1B2028; border: 1px solid #2C3440; box-sizing: border-box; }
+.tw-focus .tw-presets { display: flex; align-items: center; gap: 4px; width: auto; flex: 0 0 auto; }
+.tw-focus .tw-preset { height: 30px; min-width: 44px; padding: 0 10px; border-radius: 999px; border: 1px solid #303945; background: #232A33; color: #D6DCE4; font-size: 12px; font-weight: 700; }
+.tw-focus .tw-preset:hover { border-color: #4A5665; color: #F1F3F5; }
+.tw-focus .tw-preset.is-active { background: rgba(212, 248, 117, 0.16); border-color: #D4F875; color: #D4F875; }
+.tw-focus .tw-bar .tw-custom { display: flex; align-items: center; gap: 3px; flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+.tw-focus .tw-bar .tw-custom-input { flex: 1 1 auto; width: auto; min-width: 0; height: 30px; padding: 0 8px; text-align: left; background: #12161C; border: 1px solid #303945; border-radius: 8px; color: #F1F3F5; font-size: 12.5px; font-weight: 700; }
+.tw-focus .tw-bar .tw-custom-input::placeholder { color: #7E8A9A; font-weight: 600; }
+.tw-focus .tw-bar .tw-custom-input:focus { border-color: #D4F875; }
+.tw-focus .tw-bar .tw-custom-unit { font-size: 11px; color: #A6AFBD; }
+.tw-focus .tw-bar .tw-custom-apply { height: 30px; padding: 0 9px; border-radius: 8px; border: 1px solid #303945; background: #1D232C; color: #D6DCE4; font-size: 11.5px; font-weight: 700; }
+.tw-focus .tw-bar .tw-custom-apply:hover { border-color: #4A5665; color: #F1F3F5; }
+
+/* 하단 50:50 버튼 */
+.tw-focus .tw-controls { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 0; }
+.tw-focus .tw-btn-ghost,
+.tw-focus .tw-btn-main { flex: 1 1 0; width: auto; min-width: 0; height: 40px; padding: 0 10px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+.tw-focus .tw-btn-ghost { border: 1px solid #303945; background: #1D232C; color: #D6DCE4; font-weight: 700; }
+.tw-focus .tw-btn-ghost:hover { border-color: #4A5665; color: #F1F3F5; }
+.tw-focus .tw-btn-main { border: 0; background: #D4F875; color: #151A0C; font-weight: 800; }
+.tw-focus .tw-btn-main:hover { background: #E2FF97; }
+
+@container (min-width: 380px) {
+  .tw-focus .tw-ring-wrap { width: 208px; height: 208px; }
+  .tw-focus .tw-ring-center .tw-time-lg { font-size: 44px; }
+  .tw-focus .tw-ring-center .tw-time-lg.is-long { font-size: 30px; }
+  .tw-focus .tw-preset { height: 32px; min-width: 50px; padding: 0 12px; font-size: 12.5px; }
+  .tw-focus .tw-bar .tw-custom-input,
+  .tw-focus .tw-bar .tw-custom-apply { height: 32px; }
+  .tw-focus .tw-btn-ghost,
+  .tw-focus .tw-btn-main { height: 42px; font-size: 13.5px; }
+}
+@container (max-width: 268px) {
+  .tw-focus .tw-ring-wrap { width: 152px; height: 152px; }
+  .tw-focus .tw-ring-center { padding: 0 10px; }
+  .tw-focus .tw-ring-center .tw-time-lg { font-size: 32px; }
+  .tw-focus .tw-ring-center .tw-time-lg.is-long { font-size: 21px; }
+  .tw-focus .tw-ring-center .tw-state { font-size: 10.5px; }
+  .tw-focus .tw-bar { gap: 4px; padding: 4px; border-radius: 10px; }
+  .tw-focus .tw-presets { gap: 3px; }
+  .tw-focus .tw-preset { height: 28px; min-width: 34px; padding: 0 6px; font-size: 11px; }
+  .tw-focus .tw-bar .tw-custom { gap: 2px; }
+  .tw-focus .tw-bar .tw-custom-unit { display: none; }
+  .tw-focus .tw-bar .tw-custom-input { height: 28px; padding: 0 6px; font-size: 11.5px; }
+  .tw-focus .tw-bar .tw-custom-apply { height: 28px; padding: 0 6px; font-size: 11px; }
+  .tw-focus .tw-btn-ghost,
+  .tw-focus .tw-btn-main { height: 36px; font-size: 12px; }
+}
+
+/* 스톱워치 모드: 링 없이 큰 숫자 + 작은 상태 + 타이머와 같은 50:50 버튼 */
+.tw-focus .tw-pane-stopwatch { gap: 6px; padding: 10px 0 2px; justify-content: center; min-height: 0; }
+.tw-focus .tw-pane-stopwatch .tw-time-lg { font-size: 52px; line-height: 1.05; letter-spacing: -0.035em; color: #F2F4F6; }
+.tw-focus .tw-pane-stopwatch .tw-state { font-size: 12px; color: #A6AFBD; min-height: 16px; line-height: 16px; }
+.tw-focus.is-stopwatch-running .tw-pane[data-tw-pane="stopwatch"] .tw-time { color: #D4F875; }
+@container (min-width: 380px) {
+  .tw-focus .tw-pane-stopwatch .tw-time-lg { font-size: 60px; }
+}
+@container (max-width: 268px) {
+  .tw-focus .tw-pane-stopwatch .tw-time-lg { font-size: 42px; }
+  .tw-focus .tw-pane-stopwatch .tw-state { font-size: 11px; min-height: 14px; line-height: 14px; }
+}
+html[data-theme="light"] .tw-focus .tw-pane-stopwatch .tw-time-lg { color: #0F172A; }
+html[data-theme="light"] .tw-focus.is-stopwatch-running .tw-pane[data-tw-pane="stopwatch"] .tw-time { color: #3F6212; }
+html[data-theme="light"] .tw-focus .tw-pane-stopwatch .tw-state { color: #475569; }
+
+/* 라이트 모드 — 링·통합 바·50:50 버튼 */
+html[data-theme="light"] .tw-focus .tw-ring-track { stroke: #E2E8F0; }
+html[data-theme="light"] .tw-focus .tw-ring-arc { stroke: #65A30D; }
+html[data-theme="light"] .tw-focus .tw-ring-center .tw-time-lg { color: #0F172A; }
+html[data-theme="light"] .tw-focus.is-timer-running .tw-pane[data-tw-pane="timer"] .tw-ring-center .tw-time,
+html[data-theme="light"] .tw-focus.is-stopwatch-running .tw-pane[data-tw-pane="stopwatch"] .tw-ring-center .tw-time,
+html[data-theme="light"] .tw-focus.is-done .tw-pane[data-tw-pane="timer"] .tw-ring-center .tw-time { color: #3F6212; }
+html[data-theme="light"] .tw-focus .tw-ring-center .tw-state { color: #475569; }
+html[data-theme="light"] .tw-focus .tw-bar { background: #F8FAFC; border-color: #E2E8F0; }
+html[data-theme="light"] .tw-focus .tw-preset { background: #FFFFFF; border-color: #CBD5E1; color: #334155; }
+html[data-theme="light"] .tw-focus .tw-preset:hover { border-color: #94A3B8; color: #0F172A; }
+html[data-theme="light"] .tw-focus .tw-preset.is-active { background: #ECFCCB; border-color: #65A30D; color: #3F6212; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-input { background: #FFFFFF; border-color: #CBD5E1; color: #0F172A; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-input::placeholder { color: #64748B; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-input:focus { border-color: #65A30D; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-unit { color: #475569; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-apply { background: #FFFFFF; border-color: #CBD5E1; color: #334155; }
+html[data-theme="light"] .tw-focus .tw-bar .tw-custom-apply:hover { border-color: #94A3B8; color: #0F172A; }
+html[data-theme="light"] .tw-focus .tw-btn-ghost { background: #FFFFFF; border-color: #CBD5E1; color: #334155; }
+html[data-theme="light"] .tw-focus .tw-btn-ghost:hover { border-color: #94A3B8; color: #0F172A; }
+html[data-theme="light"] .tw-focus .tw-btn-main { background: #84CC16; color: #14260A; }
+html[data-theme="light"] .tw-focus .tw-btn-main:hover { background: #A3E635; }
+
+/* 라이트 모드 설정 팝업 글씨 — 딥 슬레이트 */
+html[data-theme="light"] .settings-popup { color: #0F172A; }
