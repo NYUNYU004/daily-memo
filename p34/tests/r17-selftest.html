@@ -485,7 +485,9 @@ async function runPc() {
   let ov = 0; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlapR(rects[i], rects[j], 0)) ov++;
   const aSt = stArr.stickies[attachId], pn = stArr.canvas.nodes[projNode.id];
   const pnW = (sizesM[pn.id] && sizesM[pn.id].w) || 340, pnH = (sizesM[pn.id] && sizesM[pn.id].h) || 100;
-  const nearAtt = aSt && ((Math.abs(aSt.y - (pn.y + pnH)) <= 40) || (Math.abs(aSt.y + aSt.h - pn.y) <= 40) || (Math.abs(aSt.x - (pn.x + pnW)) <= 40) || (Math.abs(aSt.x + aSt.w - pn.x) <= 40)) && !(aSt.x < pn.x - 300 || aSt.x > pn.x + pnW + 300);
+  const belowGap = aSt ? aSt.y - (pn.y + pnH) : 999, aboveGap = aSt ? pn.y - (aSt.y + aSt.h) : 999, rightGap = aSt ? aSt.x - (pn.x + pnW) : 999, leftGap = aSt ? pn.x - (aSt.x + aSt.w) : 999;
+  const hOv = aSt && aSt.x < pn.x + pnW && aSt.x + aSt.w > pn.x, vOv = aSt && aSt.y < pn.y + pnH && aSt.y + aSt.h > pn.y;
+  const nearAtt = !!aSt && ((hOv && belowGap >= -4 && belowGap <= 80) || (hOv && aboveGap >= -4 && aboveGap <= 80) || (vOv && rightGap >= -4 && rightGap <= 80) || (vOv && leftGap >= -4 && leftGap <= 80));
   const lockPos1 = Object.values(stArr.canvas.nodes).find((n) => n.itemId === data.a1);
   add('F1 P0.2 자동 정렬: 노드 겹침 없음 · 잠금 요소 유지 · 작업 데이터 변경 없음',
     ov === 0 && lockPos1.x === lockPos0.x && lockPos1.y === lockPos0.y && JSON.stringify(Object.values(stArr.items).map((i) => [i.id, i.title, i.dueAt || null, i.status, i.type]).sort()) === snapData, `overlaps=${ov}`);
@@ -549,6 +551,8 @@ async function runPc() {
     pW >= 320 && pW <= 360 && tW >= 240 && tW <= 280 && pFs >= 17 && pFs <= 18 && tFs >= 15 && tFs <= 16, `proj ${pW}/${pFs} task ${tW}/${tFs}`);
 
   /* ---------- G. P4.12 도킹 / P4.13 왼쪽 패널 / P5.14 ---------- */
+  // G3 검증용: 예정 위젯을 잠시 비운다(항목은 미정으로 이동) — 뒤에서 원복
+  store.updateItem(data.s1, { dueAt: null }); store.updateItem(data.s2, { dueAt: null }); store.updateItem(data.s3, { dueAt: null }); await sleep(500);
   function openWsMore(key) { const b = $(`.ws-widget[data-widget-id="${key}"] .ws-w-more`, D(iframe)); if (b) b.click(); return b; }
   function wsMenuAct(act, key) { const b = $(`.ws-w-menu [data-ws-menu-act="${act}"][data-widget="${key}"]`, D(iframe)); if (b) b.click(); return b; }
   add('G1 P4.12 도킹 메뉴: 위젯 헤더에 반복 도킹 드롭다운 없음 · 더보기 메뉴에 잠금·도킹·배율 연동', !$('.ws-dock-menu', D(iframe)) && !!openWsMore('today') && !!$('.ws-w-menu [data-ws-menu-act="dock-right"]', D(iframe)) && !!$('.ws-w-menu [data-ws-menu-act="lock"]', D(iframe)) && !!$('.ws-w-menu [data-ws-menu-act="zoom-linked"]', D(iframe)));
@@ -580,6 +584,7 @@ async function runPc() {
   if (barBtn2) barBtn2.click(); await sleep(450);
   const restoredCls = !$('#dock-right').classList.contains('is-dock-collapsed');
   add('G6 P4.12 전체 도킹 영역 접기·펼치기(헤더만 · 순서/개별 접힘 유지)', !!barBtn && collapsedCls && collapsedH <= 64 && restoredCls && $('#dock-right .ws-widget[data-widget-id="today"]').classList.contains('is-collapsed') && $$('#dock-right .ws-widget').length === 2, `h=${collapsedH.toFixed(0)}`);
+  store.updateItem(data.s1, { dueAt: data.Dd(1) }); store.updateItem(data.s2, { dueAt: data.Dd(1) }); store.updateItem(data.s3, { dueAt: data.Dd(3) }); await sleep(400);
   // 도킹 해제(바깥으로 드래그 대신 메뉴)
   openWsMore('scheduled'); wsMenuAct('undock', 'scheduled'); await sleep(500);
   add('G7 P4.12 메뉴로 도킹 해제 → 자유 위젯으로 복귀', S().canvas.workspace.widgets.scheduled.docked === false && $$('#dock-right .ws-widget').length === 1);
