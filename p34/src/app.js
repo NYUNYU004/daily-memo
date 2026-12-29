@@ -63,8 +63,8 @@ import {
   isDoneHiddenByFilter,
   RECURRENCE_LABEL,
   isNoteSticky,
-} from './store.js?v=r17-20261229dbg';
-import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r17-20261229dbg';
+} from './store.js?v=r17-20261229b';
+import { attachBentoDrag, readBentoOrder, writeBentoOrder, readBentoLayout, writeBentoLayout, normalizeBentoLayout } from './bento.js?v=r17-20261229b';
 import {
   createSyncController,
   createSupabaseBackend,
@@ -72,12 +72,12 @@ import {
   extractSyncCode,
   generateSyncCode,
   buildSyncLink,
-} from './sync.js?v=r17-20261229dbg';
-import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r17-20261229dbg';
-import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r17-20261229dbg';
-import { createMobileView } from './mobile.js?v=r17-20261229dbg';
-import { createHome } from './home.js?v=r17-20261229dbg';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229dbg';
+} from './sync.js?v=r17-20261229b';
+import { applyParsedInput, confirmPending, NLP_EXAMPLES, applyQuickAddInput, parseExternalTextLines } from './nlp.js?v=r17-20261229b';
+import { createCanvasController, SKIP_DELETE_CONFIRM_KEY } from './canvas.js?v=r17-20261229b';
+import { createMobileView } from './mobile.js?v=r17-20261229b';
+import { createHome } from './home.js?v=r17-20261229b';
+import { createMemoPanel } from './memo-panel.js?v=r17-20261229b';
 
 const $ = (sel) => document.querySelector(sel);
 let homeController = null;
@@ -4367,7 +4367,6 @@ function openQuestionPopup(anchorEl) {
   positionQuestionPopup();
 }
 function closeQuestionPopup() {
-  try { (window.__closeStacks = window.__closeStacks || []).push(String(new Error().stack)); } catch (e) {}
   qPopupOpen = false;
   qPopupAnchor = null;
   questionPopup.hidden = true;
