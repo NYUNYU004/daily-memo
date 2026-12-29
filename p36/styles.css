@@ -12383,7 +12383,7 @@ html[data-theme="light"] .today-view {
   --tv-border: #E2E8F0;
   --tv-text: #475569;
   --tv-text-2: #334155;
-  --tv-accent: #84CC16;
+  --tv-accent: #3F6212;
   background: #EEF2F6;
   color: #475569;
 }
@@ -12904,7 +12904,7 @@ html[data-theme="light"] body.canvas-mode {
   --cv-inner: #F1F5F9;
   --cv-border: #E2E8F0;
   --cv-text: #475569;
-  --cv-accent: #84CC16;
+  --cv-accent: #3F6212;
   --canvas: #EEF2F6;
   background: #EEF2F6;
   color: #475569;
@@ -13260,18 +13260,18 @@ html[data-theme="light"] body.ws-multi-mode #btn-multi-select {
   border-color: rgba(101, 163, 13, 0.65) !important;
   color: #3F6212 !important;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar {
   background: #FFFFFF;
   border-bottom: 1px solid #E2E8F0;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar > #nlp-form {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar > #nlp-form {
   background: #FFFFFF;
   border: 1px solid #CBD5E1;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar .nlp-icon {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar .nlp-icon {
   color: #3F6212;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar .topbar-right > #search-open {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar .topbar-right > #search-open {
   background: #F1F5F9;
   border: 1px solid #E2E8F0;
 }
@@ -13301,13 +13301,13 @@ html[data-theme="light"] body.canvas-mode .ws-widget {
 html[data-theme="light"] body.canvas-mode .ws-widget.ws-w-today {
   border-color: #94A3B8;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar > #nlp-form {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar > #nlp-form {
   border-color: #CBD5E1;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .nlp-label {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .nlp-label {
   color: #3F6212;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar .nlp-submit {
+html[data-theme="light"] body:is(.canvas-mode,.today-mode) .topbar .nlp-submit {
   background: #84CC16;
 }
 html[data-theme="light"] .ws-dock-split > .ws-dock-sep {
@@ -13316,24 +13316,27 @@ html[data-theme="light"] .ws-dock-split > .ws-dock-sep {
 html[data-theme="light"] .ws-dock-split > .ws-dock-sep::after {
   background: #E2E8F0;
 }
-html[data-theme="light"] .ws-dock-split > .ws-dock-sep:is(:hover, html[data-theme="light"] .active)::after {
+html[data-theme="light"] .ws-dock-split > .ws-dock-sep:is(:hover,.active)::after {
   background: #84CC16;
 }
 html[data-theme="light"] body.canvas-mode .ws-widget, html[data-theme="light"] body.canvas-mode .ws-dock-ghost {
+  --panel-accent: #475569;
   --panel-head: #F1F5F9;
   background: #FFFFFF;
   border: 1.5px solid #94A3B8;
 }
-html[data-theme="light"] body.canvas-mode :is(.ws-widget, html[data-theme="light"] .ws-dock-ghost).ws-w-today {
-  --panel-accent: #84CC16;
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-today {
+  --panel-accent: #3F6212;
   --panel-head: #ECFCCB;
   border-color: #94A3B8;
 }
-html[data-theme="light"] body.canvas-mode :is(.ws-widget, html[data-theme="light"] .ws-dock-ghost).ws-w-scheduled {
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-scheduled {
+  --panel-accent: #1D4ED8;
   --panel-head: #F1F5F9;
   border-color: #94A3B8;
 }
-html[data-theme="light"] body.canvas-mode :is(.ws-widget, html[data-theme="light"] .ws-dock-ghost).ws-w-unscheduled {
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-unscheduled {
+  --panel-accent: #475569;
   --panel-head: #F1F5F9;
   border-color: #94A3B8;
 }
@@ -13709,7 +13712,7 @@ html[data-theme="light"] .hm-dock-sep {
 html[data-theme="light"] .hm-dock-sep::after {
   background: #E2E8F0;
 }
-html[data-theme="light"] .hm-dock-sep:is(:hover, html[data-theme="light"] .active)::after {
+html[data-theme="light"] .hm-dock-sep:is(:hover, .active)::after {
   background: #84CC16;
 }
 html[data-theme="light"] .hm-drag-ghost {
@@ -14514,13 +14517,13 @@ html[data-theme="light"] button.brand:hover {
 html[data-theme="light"] button.brand:focus-visible {
   outline: 2px solid #65A30D;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar .nlp-label {
+html[data-theme="light"] body:is(.canvas-mode, .today-mode) .topbar .nlp-label {
   color: #3F6212;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar > #topbar-date {
+html[data-theme="light"] body:is(.canvas-mode, .today-mode) .topbar > #topbar-date {
   color: #475569;
 }
-html[data-theme="light"] body:is(.canvas-mode, html[data-theme="light"] .today-mode) .topbar .tb-date-ico {
+html[data-theme="light"] body:is(.canvas-mode, .today-mode) .topbar .tb-date-ico {
   color: #3F6212;
 }
 html[data-theme="light"] .hm-kpi-progress .tv-ring-bg {
@@ -15048,5 +15051,20 @@ html:not([data-theme="light"]) .theme-group { grid-template-columns: repeat(2, m
 html[data-theme="light"] .edge-line { stroke: #65A30D; }
 html[data-theme="light"] .edge:hover .edge-line { stroke: #3F6212; }
 html[data-theme="light"] .edge.selected .edge-line { stroke: #365314; }
-html[data-theme="light"] .edge-external .edge-line { stroke: #65A30D; }
+
+/* 캔버스 위젯 헤더(오늘/예정/미정/집중 도구) — 라이트 팔레트 */
+html[data-theme="light"] body.canvas-mode .ws-widget,
+html[data-theme="light"] body.canvas-mode .ws-dock-ghost {
+  --panel-accent: #3F6212;
+  --panel-head: #F1F5F9;
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-today { --panel-accent: #3F6212; --panel-head: #ECFCCB; border-color: #A3BE6B; }
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-scheduled { --panel-accent: #1E40AF; --panel-head: #E0F2FE; border-color: #7FA6C9; }
+html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-unscheduled { --panel-accent: #334155; --panel-head: #F1F5F9; border-color: #CBD5E1; }
+
+/* 주요 라임 버튼 — 연두 바탕 위 글씨는 짙은 잉크로 */
+html[data-theme="light"] .tb-btn.tb-primary,
+html[data-theme="light"] body.canvas-mode .canvas-toolbar .tb-btn.tb-primary { color: #14260A !important; font-weight: 800; }
 
