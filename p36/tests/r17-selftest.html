@@ -311,7 +311,7 @@ async function runPc() {
   const toggleBtn = timerPane.querySelector('[data-tw-act="toggle"]');
   const rw = rectIn(resetBtn).w, twr = rectIn(toggleBtn).w;
   add('D1b r19 통합 바 직접 입력 적용 버튼은 차분한 다크 아웃라인(형광 연두 아님) · 하단 초기화|시작 50:50 균등 너비',
-    !!applyBtn && applyBorder === 'rgb(48, 57, 69)' && applyBg !== 'rgb(212, 248, 117)' && Math.abs(rw - twr) <= 3 && rectIn(toggleBtn).h >= 36,
+    !!applyBtn && applyBorder === 'rgb(48,57,69)' && applyBg !== 'rgb(212,248,117)' && Math.abs(rw - twr) <= 3 && rectIn(toggleBtn).h >= 36,
     `applyBorder=${applyBorder} applyBg=${applyBg} resetW=${rw.toFixed(1)} toggleW=${twr.toFixed(1)}`);
   // 1분으로 설정해 실제 진행에 따른 링 아크 감소를 확인
   const ciArc = timerPane.querySelector('[data-tw-custom-input]');
