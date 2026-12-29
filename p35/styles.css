@@ -10299,7 +10299,7 @@ body.hm-rail-resizing .hm-widget:hover { transform: none; }
 .memo-view-btn:focus-visible { outline: 2px solid #8FB8E0; outline-offset: 1px; }
 .memo-list-list { gap: 5px; }
 .memo-row {
-  display: flex; align-items: stretch; min-height: 40px; border-radius: 9px;
+  display: flex; align-items: stretch; min-height: 38px; border-radius: 9px;
   border: 1px solid #2C3E4E; background: #1A222C; overflow: hidden;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
@@ -10312,7 +10312,7 @@ body.hm-rail-resizing .hm-widget:hover { transform: none; }
 .memo-row-grip:hover { color: rgba(226, 237, 248, 0.9); }
 .memo-row-open {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px;
-  text-align: left; border: 0; background: transparent; padding: 4px 8px 4px 0; color: inherit; cursor: pointer;
+  text-align: left; border: 0; background: transparent; padding: 3px 8px 3px 0; color: inherit; cursor: pointer;
 }
 .memo-row-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #8FB8E0; }
 .memo-row[data-color="amber"] .memo-row-dot { background: #FFB77A; }
@@ -10321,14 +10321,14 @@ body.hm-rail-resizing .hm-widget:hover { transform: none; }
 .memo-row[data-color="charcoal"] .memo-row-dot { background: #A6AFBD; }
 .memo-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .memo-row-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.memo-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 750; color: #F1F3F5; }
+.memo-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; line-height: 1.25; font-weight: 750; color: #F1F3F5; }
 .memo-row-badge {
   display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0;
   font-size: 9.5px; font-weight: 800; color: #CFE1F2; background: rgba(143, 184, 224, 0.16);
   border: 1px solid #3E5B75; border-radius: 999px; padding: 0 5px; line-height: 14px;
 }
 .memo-row-badge svg { width: 9px; height: 9px; }
-.memo-row-sum { font-size: 11px; color: #8C96A5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memo-row-sum { font-size: 11px; line-height: 1.25; color: #8C96A5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .memo-row-meta { flex-shrink: 0; font-size: 10.5px; font-weight: 700; color: #8FB8E0; font-variant-numeric: tabular-nums; }
 .memo-row-chev { flex-shrink: 0; display: inline-flex; color: #5C6675; }
 .memo-list-list .memo-postit.is-open-card { box-shadow: 0 0 0 1px #8FB8E0, 0 6px 16px rgba(0, 0, 0, 0.28); }
