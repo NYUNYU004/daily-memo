@@ -15,7 +15,7 @@ import {
   getProjectProgress,
   getChildrenIds,
   isProjectItem,
-} from './store.js?v=r17-20261229k';
+} from './store.js?v=r19-20261229a';
 import {
   HOME_WIDGET_KEYS,
   HOME_GRID_GAP,
@@ -40,9 +40,9 @@ import {
   dockPanelEdge,
   pruneDockTree,
   dockLeaves,
-} from './workspace.js?v=r17-20261229k';
-import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229k';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229k';
+} from './workspace.js?v=r19-20261229a';
+import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r19-20261229a';
+import { createMemoPanel } from './memo-panel.js?v=r19-20261229a';
 
 const GAP = HOME_GRID_GAP;
 const DOCK_ZONE = 72;
