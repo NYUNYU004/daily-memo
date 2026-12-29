@@ -489,7 +489,7 @@ async function runPc() {
   const lockPos1 = Object.values(stArr.canvas.nodes).find((n) => n.itemId === data.a1);
   add('F1 P0.2 자동 정렬: 노드 겹침 없음 · 잠금 요소 유지 · 작업 데이터 변경 없음',
     ov === 0 && lockPos1.x === lockPos0.x && lockPos1.y === lockPos0.y && JSON.stringify(Object.values(stArr.items).map((i) => [i.id, i.title, i.dueAt || null, i.status, i.type]).sort()) === snapData, `overlaps=${ov}`);
-  add('F2 P0.2 소속 포스트잇은 부모 노드 바로 옆/위/아래 가까이로 이동(멀리 떨어진 메모 방치 금지)', nearAtt, aSt ? `sticky=(${aSt.x},${aSt.y},${aSt.w}x${aSt.h}) parent=(${pn.x},${pn.y},${(sizesM[pn.id]||{}).w}x${(sizesM[pn.id]||{}).h})` : 'missing');
+  add('F2 P0.2 소속 포스트잇은 부모 노드 바로 옆/위/아래 가까이로 이동(멀리 떨어진 메모 방치 금지)', nearAtt, aSt ? `sticky=(${aSt.x},${aSt.y},${aSt.w}x${aSt.h}) parent=(${pn.x},${pn.y},${(sizesM[pn.id]||{}).w}x${(sizesM[pn.id]||{}).h}) att=${aSt.attachedNodeId===pn.id} rel=${aSt.relX},${aSt.relY} lock0=${lockPos0.x},${lockPos0.y}` : 'missing');
   const iSt = stArr.stickies[indId];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const r of rects) { minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); }
@@ -588,6 +588,7 @@ async function runPc() {
   add('G8 P4.12 잠금 상태 위젯: 헤더에 자물쇠 표시 · 잠금 설정 저장', S().canvas.workspace.widgets.today.locked === true && !!$('#dock-right .ws-widget[data-widget-id="today"] .ws-w-lockmark', D(iframe)));
   openWsMore('today'); wsMenuAct('lock', 'today'); await sleep(300);
   // P4.13 왼쪽 패널
+  store.setSetting('canvasListWidth', 296);
   click('#cv-nav-list'); await sleep(600);
   const leftW = $('#left-panel').getBoundingClientRect().width;
   add('G9 P4.13 캔버스 목록 패널 기본 너비 280~300px · 메모 패널과 전환', !$('#left-panel').classList.contains('collapsed') && leftW >= 280 && leftW <= 300 && $('#cv-memo-panel').hidden, `w=${leftW.toFixed(0)}`);

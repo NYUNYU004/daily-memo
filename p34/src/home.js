@@ -15,7 +15,7 @@ import {
   getProjectProgress,
   getChildrenIds,
   isProjectItem,
-} from './store.js?v=r17-20261229c';
+} from './store.js?v=r17-20261229d';
 import {
   HOME_WIDGET_KEYS,
   HOME_GRID_GAP,
@@ -32,9 +32,9 @@ import {
   dockPanelEdge,
   pruneDockTree,
   dockLeaves,
-} from './workspace.js?v=r17-20261229c';
-import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229c';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229c';
+} from './workspace.js?v=r17-20261229d';
+import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229d';
+import { createMemoPanel } from './memo-panel.js?v=r17-20261229d';
 
 const GAP = HOME_GRID_GAP;
 const DOCK_ZONE = 72;
@@ -113,6 +113,7 @@ export function createHome(props) {
   let questionCustomOpen = false;
   let questionSnoozeOpen = false;
   let allDoneFlash = false;
+  let pendingAllDone = false; // r17: 답변 커밋(비동기) 후 확인 필요 0건이 되면 '확인 완료' 표시
   let packScheduled = false;
   let curLayout = null;
   let relayoutRaf = 0;
@@ -211,6 +212,7 @@ export function createHome(props) {
       alertCardEl.classList.remove('is-glow-required', 'is-glow-decision');
     }
     if (!count) {
+      if (pendingAllDone) { allDoneFlash = true; pendingAllDone = false; }
       if (alertCardEl) alertCardEl.classList.add('is-slim'); // r17 P3.10: 확인할 알림이 없으면 강조 제거 + 높이 축소
       const sug = notif.counts && notif.counts.suggestions ? notif.counts.suggestions : 0;
       const doneHtml = allDoneFlash
@@ -219,6 +221,7 @@ export function createHome(props) {
       alertCardEl.innerHTML = doneHtml;
       return;
     }
+    pendingAllDone = false;
     if (questionIndex >= count) questionIndex = 0;
     if (questionIndex < 0) questionIndex = 0;
     const entry = due[questionIndex];
@@ -1248,6 +1251,7 @@ export function createHome(props) {
       const res = choice == null ? store.confirmQuestionToday(qid) : (store.answerQuestion(qid, choice), { ok: true });
       questionCustomOpen = false; questionSnoozeOpen = false; alertOpen = false; questionIndex = 0;
       const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
+      pendingAllDone = true;
       allDoneFlash = remain === 0;
       // r17 P0.4: 마지막 질문 답변 직후 '확인 완료' 상태를 즉시 그린다(스토어 알림 렌더는 플래그 설정 전에 끝났다)
       if (allDoneFlash) render();
@@ -1409,6 +1413,7 @@ export function createHome(props) {
       store.answerQuestion(qid, val);
       questionCustomOpen = false; alertOpen = false; questionIndex = 0;
       const remain = buildNotificationModel(store.getState(), store.today(), store.now()).due.length;
+      pendingAllDone = true;
       allDoneFlash = remain === 0;
       if (allDoneFlash) render();
       if (ui.toast) ui.toast('답변을 저장했어요.', 'success', { actionLabel: '되돌리기', onAction: () => { store.undo(); } });
