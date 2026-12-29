@@ -15047,8 +15047,25 @@ html[data-theme="light"] .theme-group { grid-template-columns: repeat(2, minmax(
 html:not([data-theme="light"]) .theme-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .theme-btn { line-height: 1.2; }
 
+/* 모바일 벤토 변수 */
+html[data-theme="light"] {
+  --bento-bg: #F1F5F9;
+  --bento-card: #FFFFFF;
+  --bento-line: #E2E8F0;
+  --bento-line-2: #CBD5E1;
+  --bento-accent: #65A30D;
+  --bento-accent-text: #3F6212;
+  --bento-text: #0F172A;
+  --bento-text-2: #334155;
+  --bento-muted: #475569;
+  --bento-faint: #64748B;
+}
+
 /* 연결선 — 라이트에서도 라임 슬레이트 계열로 보이게 */
-html[data-theme="light"] .edge-line { stroke: #65A30D; }
+html[data-theme="light"] .edge-line,
+html[data-theme="light"] .edge-parent_child .edge-line,
+html[data-theme="light"] .edge-sequence .edge-line { stroke: #65A30D; }
+html[data-theme="light"] .edge-related .edge-line { stroke: #65A30D; stroke-dasharray: 2 4; }
 html[data-theme="light"] .edge:hover .edge-line { stroke: #3F6212; }
 html[data-theme="light"] .edge.selected .edge-line { stroke: #365314; }
 
@@ -15067,4 +15084,8 @@ html[data-theme="light"] body.canvas-mode :is(.ws-widget,.ws-dock-ghost).ws-w-un
 /* 주요 라임 버튼 — 연두 바탕 위 글씨는 짙은 잉크로 */
 html[data-theme="light"] .tb-btn.tb-primary,
 html[data-theme="light"] body.canvas-mode .canvas-toolbar .tb-btn.tb-primary { color: #14260A !important; font-weight: 800; }
+
+/* 캘린더 오늘 셀 — 라임 배경 위 짙은 잉크 */
+html[data-theme="light"] .tw-cal-day.is-today,
+html[data-theme="light"] .tw-cal-day.is-today .tw-cal-num { color: #14260A !important; }
 
