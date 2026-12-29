@@ -15161,7 +15161,7 @@ html[data-theme="light"] .tw-cal-day.is-today .tw-cal-num { color: #14260A !impo
 
 /* 스톱워치 모드: 링 없이 큰 숫자 + 작은 상태 + 타이머와 같은 50:50 버튼 */
 .tw-focus .tw-pane-stopwatch { gap: 6px; padding: 10px 0 2px; justify-content: center; min-height: 0; }
-.tw-focus .tw-pane-stopwatch .tw-time-lg { font-size: 52px; line-height: 1.05; letter-spacing: -0.035em; color: #F2F4F6; }
+.tw-focus .tw-pane-stopwatch .tw-time-lg { font-size: 52px; line-height: 1.05; letter-spacing: -0.035em; color: #F1F3F5; }
 .tw-focus .tw-pane-stopwatch .tw-state { font-size: 12px; color: #A6AFBD; min-height: 16px; line-height: 16px; }
 .tw-focus.is-stopwatch-running .tw-pane[data-tw-pane="stopwatch"] .tw-time { color: #D4F875; }
 @container (min-width: 380px) {
