@@ -10,8 +10,8 @@
  *  - Undo/Redo: 스냅샷 스택(최대 60단계)
  */
 
-import { generateLocalQuestionCandidates, questionCategoryOf } from './question-generator.js?v=r19-20261229b';
-import { WS_WIDGET_KEYS, WS_EXTRA_WIDGET_KEYS, HOME_WIDGET_KEYS, HOME_WIDGET_DEFAULT, WS_WIDGET_DEFAULT, WS_WIDGET_TITLE, defaultWorkspaceState, defaultHomeWorkspace, defaultWidget, normalizeWorkspace, normalizeHomeWorkspace, clampHomeRailWidth, arrangeFreeElements, defaultWidgetCoords, dockLeaves, pruneDockTree, insertDockTree } from './workspace.js?v=r19-20261229b';
+import { generateLocalQuestionCandidates, questionCategoryOf } from './question-generator.js?v=r17-20261229l';
+import { WS_WIDGET_KEYS, WS_EXTRA_WIDGET_KEYS, HOME_WIDGET_KEYS, HOME_WIDGET_DEFAULT, WS_WIDGET_DEFAULT, WS_WIDGET_TITLE, defaultWorkspaceState, defaultHomeWorkspace, defaultWidget, normalizeWorkspace, normalizeHomeWorkspace, clampHomeRailWidth, arrangeFreeElements, defaultWidgetCoords, dockLeaves, pruneDockTree, insertDockTree } from './workspace.js?v=r17-20261229l';
 
 export { generateLocalQuestionCandidates, questionCategoryOf };
 export const VERSION = 3;
@@ -400,11 +400,11 @@ export function noteFormatCheckLine(text, done) {
 export function noteTitleFromMemo(memo, fallback) {
   const lines = String(memo == null ? '' : memo)
     .split('\n')
-    .map((l) => l.replace(/^\s*-\s*\[( |x|X)\]\s?/, '').trim())
+    .map((l) => l.trim().replace(/^-\s*\[( |x|X)\]\s?/, '').trim())
     .filter(Boolean);
   if (lines.length) return lines[0].slice(0, 80);
   const fb = String(fallback == null ? '' : fallback).trim();
-  if (fb && fb !== '제목 없음' && fb !== '제목 없는 메모') return fb;
+  if (fb && fb !== '제목 없음' && fb !== '제목 없는 메모' && fb !== '메모' && fb !== '체크리스트') return fb;
   return '제목 없는 메모';
 }
 function applyNoteTitleFromMemo(it) {

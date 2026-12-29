@@ -40,7 +40,7 @@ import {
   addDaysStr,
   buildUnifiedLeftModel,
   keepVisibleByDoneFilter,
-} from './store.js?v=r19-20261229b';
+} from './store.js?v=r17-20261229l';
 import {
   WS_WIDGET_KEYS,
   WS_EXTRA_WIDGET_KEYS,
@@ -53,9 +53,9 @@ import {
   dockPanelEdge,
   resizeDockTree,
   defaultWidgetCoords,
-} from './workspace.js?v=r19-20261229b';
-import { parseExternalTextLines } from './nlp.js?v=r19-20261229b';
-import { twCalendarHtml, twFocusHtml, twRefreshCalendars } from './timewidgets.js?v=r19-20261229b';
+} from './workspace.js?v=r17-20261229l';
+import { parseExternalTextLines } from './nlp.js?v=r17-20261229l';
+import { twCalendarHtml, twFocusHtml, twRefreshCalendars } from './timewidgets.js?v=r17-20261229l';
 
 /** The three schedule lanes are not part of any project graph. */
 export function shouldShowCanvasEdge(s, e, today) {
