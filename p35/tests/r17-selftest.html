@@ -784,7 +784,7 @@ async function runPc() {
     if (toList) toList.click(); await sleep(400);
     const backRows = notesPanel ? notesPanel.querySelectorAll('.memo-row').length : 0;
     add('K11 r18 메모 보기 2모드가 확실히 다름: 홈 기본 목록형(높이≤44 행, 카드 없음) ↔ 카드형(본문/체크 전체 카드, 행 없음) 전환·복귀',
-      listRows >= 1 && rowH >= 34 && rowH <= 44 && !listHasCard && cardCards >= 1 && cardRows === 1 && backRows === listRows,
+      listRows >= 2 && rowH >= 34 && rowH <= 44 && !listHasCard && cardCards >= 2 && cardRows === 0 && backRows === listRows && (notesPanel.querySelectorAll('.memo-row-badge').length >= 0),
       `rows=${listRows} rowH=${rowH.toFixed(0)} cardCards=${cardCards} cardRows=${cardRows} back=${backRows}`);
     $('#home-nav [data-hm-nav="notes"]').click(); await sleep(200);
 
