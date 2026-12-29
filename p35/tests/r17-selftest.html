@@ -663,9 +663,10 @@ async function runPc() {
     const railR = $('#hm-rail-resizer');
     const cal0 = wEl(iframe, 'calendar'), foc0 = wEl(iframe, 'focus');
     const calW0 = rectIn(cal0).w, kpiR0 = rectIn($('#today-kpis')), unR0 = rectIn(wEl(iframe, 'unscheduled'));
-    add('K1 r18 홈 오른쪽 레일 기본 폭 300px · 리사이저 표시 · 캘린더·집중 도구가 메인 그리드 오른쪽에 고정폭',
-      Math.abs(calW0 - 300) <= 1.5 && Math.abs(rectIn(foc0).w - 300) <= 1.5 && !!railR && !railR.hidden && cal0.getBoundingClientRect().left >= unR0.right + 10 && Math.abs(kpiR0.right - unR0.right) <= 2,
-      `calW=${calW0.toFixed(1)} focusW=${rectIn(foc0).w.toFixed(1)} railHidden=${railR ? railR.hidden : 'none'} kpiRight=${kpiR0.right.toFixed(1)} unRight=${unR0.right.toFixed(1)}`);
+    const cvRect = rectIn($('#hm-canvas'));
+    add('K1 r18 홈 오른쪽 레일 기본 폭 300px · 리사이저 표시 · 캘린더·집중 도구가 메인 그리드 오른쪽에 고정폭 · 레일 오른쪽 끝 = 캔버스 끝(내비 폭 저장값 반영)',
+      Math.abs(calW0 - 300) <= 1.5 && Math.abs(rectIn(foc0).w - 300) <= 1.5 && !!railR && !railR.hidden && cal0.getBoundingClientRect().left >= unR0.right + 10 && Math.abs(kpiR0.right - unR0.right) <= 2 && Math.abs(rectIn(cal0).right - cvRect.right) <= 1.5 && rectIn(cal0).right <= 1440 - 4,
+      `calW=${calW0.toFixed(1)} focusW=${rectIn(foc0).w.toFixed(1)} railHidden=${railR ? railR.hidden : 'none'} kpiRight=${kpiR0.right.toFixed(1)} unRight=${unR0.right.toFixed(1)} calRight=${rectIn(cal0).right.toFixed(1)} canvasRight=${cvRect.right.toFixed(1)}`);
     // 리사이저 드래그 → 레일 확대 + 왼쪽 메인 그리드 즉시 재계산
     const rr = railR.getBoundingClientRect();
     dragPath(iframe, railR, rr.left + rr.width / 2, rr.top + 200, rr.left + rr.width / 2 - 90, rr.top + 200, {}, 8);

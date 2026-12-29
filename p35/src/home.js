@@ -15,7 +15,7 @@ import {
   getProjectProgress,
   getChildrenIds,
   isProjectItem,
-} from './store.js?v=r17-20261229i';
+} from './store.js?v=r17-20261229j';
 import {
   HOME_WIDGET_KEYS,
   HOME_GRID_GAP,
@@ -40,9 +40,9 @@ import {
   dockPanelEdge,
   pruneDockTree,
   dockLeaves,
-} from './workspace.js?v=r17-20261229i';
-import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229i';
-import { createMemoPanel } from './memo-panel.js?v=r17-20261229i';
+} from './workspace.js?v=r17-20261229j';
+import { twFocusHtml, twCalendarHtml, twRefreshCalendars, initTimeWidgets } from './timewidgets.js?v=r17-20261229j';
+import { createMemoPanel } from './memo-panel.js?v=r17-20261229j';
 
 const GAP = HOME_GRID_GAP;
 const DOCK_ZONE = 72;
@@ -944,18 +944,27 @@ export function createHome(props) {
     // 1180px 이하(아이패드·좁은 창)에서는 CSS 반응형 내비 폭(198/188/64px)을 그대로 쓴다
     const narrow = typeof window !== 'undefined' && window.innerWidth && window.innerWidth <= 1180;
     const w = navWidthOf(st);
+    const nextW = narrow ? '' : `${w}px`;
+    // r17 .hm-nav width transition(200ms) 때문에 바로 이어지는 doLayout 이 옛 폭을 읽지 않도록,
+    // 폭이 실제로 바뀌는 순간에만 전환을 잠시 끄고(레이아웃 강제 후) 되돌린다.
+    const changed = (navEl.style.width || '') !== nextW;
+    if (changed) navEl.style.transition = 'none';
     if (narrow) {
       navEl.style.width = '';
       navEl.style.flexBasis = '';
       if (navResizer) navResizer.hidden = true;
-      return;
+    } else {
+      navEl.style.width = nextW;
+      navEl.style.flexBasis = nextW;
+      if (navResizer) {
+        navResizer.hidden = false;
+        navResizer.setAttribute('aria-valuenow', String(w));
+        navResizer.setAttribute('aria-valuetext', `${w}px`);
+      }
     }
-    navEl.style.width = `${w}px`;
-    navEl.style.flexBasis = `${w}px`;
-    if (navResizer) {
-      navResizer.hidden = false;
-      navResizer.setAttribute('aria-valuenow', String(w));
-      navResizer.setAttribute('aria-valuetext', `${w}px`);
+    if (changed) {
+      void navEl.offsetWidth;
+      navEl.style.transition = '';
     }
   }
   /* r18: 오른쪽 레일 너비 드래그(240~480) */
